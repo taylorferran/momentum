@@ -1,0 +1,3468 @@
+{
+  "address": "CCPm6x1yEfSi3GWrwXVJr81K68BdXoE7yh2b3hpVBgwg",
+  "metadata": {
+    "name": "perps",
+    "version": "0.1.0",
+    "spec": "0.1.0"
+  },
+  "instructions": [
+    {
+      "name": "add_market",
+      "docs": [
+        "One market per Feed. The book account must already exist, owned by this program, zeroed",
+        "and rent exempt."
+      ],
+      "discriminator": [
+        41,
+        137,
+        185,
+        126,
+        69,
+        139,
+        254,
+        55
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed"
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  97,
+                  114,
+                  107,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "feed"
+              }
+            ]
+          }
+        },
+        {
+          "name": "splines",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  112,
+                  108,
+                  105,
+                  110,
+                  101,
+                  115
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "book",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "params",
+          "type": {
+            "option": {
+              "defined": {
+                "name": "MarketParams"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "adl",
+      "docs": [
+        "Anyone: close a tier-5 account's position (or any underwater one once the backstop is",
+        "negative) against a profitable trader on the other side, at the mark. The keeper picks the",
+        "winner by unrealised PnL times leverage."
+      ],
+      "discriminator": [
+        54,
+        233,
+        120,
+        58,
+        42,
+        177,
+        121,
+        5
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "feed",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "loser",
+          "writable": true
+        },
+        {
+          "name": "winner",
+          "writable": true
+        },
+        {
+          "name": "backstop",
+          "relations": [
+            "config"
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "backstop",
+      "docs": [
+        "Anyone, against an account at tier 4 or worse: its position here and its remaining",
+        "collateral move to the backstop account at the mark."
+      ],
+      "discriminator": [
+        208,
+        127,
+        153,
+        19,
+        132,
+        252,
+        146,
+        249
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "feed",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true
+        },
+        {
+          "name": "backstop",
+          "writable": true,
+          "relations": [
+            "config"
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "cancel_all",
+      "discriminator": [
+        98,
+        191,
+        75,
+        220,
+        115,
+        40,
+        71,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "feed",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "splines",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "cancel_conditional",
+      "discriminator": [
+        98,
+        190,
+        161,
+        26,
+        97,
+        245,
+        126,
+        210
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "feed",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "splines",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "id",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "cancel_orders",
+      "discriminator": [
+        238,
+        225,
+        95,
+        158,
+        227,
+        103,
+        8,
+        194
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "feed",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "splines",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "order_ids",
+          "type": {
+            "vec": "u64"
+          }
+        }
+      ]
+    },
+    {
+      "name": "cancel_risky_orders",
+      "docs": [
+        "Anyone, against an account at tier 2 or worse: cancel its risk-increasing orders here."
+      ],
+      "discriminator": [
+        99,
+        125,
+        186,
+        97,
+        145,
+        154,
+        252,
+        126
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "feed",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "splines",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "crank_funding",
+      "docs": [
+        "Anyone, every minute: sample the premium; once an hour, move the funding accumulator."
+      ],
+      "discriminator": [
+        83,
+        30,
+        120,
+        80,
+        177,
+        60,
+        27,
+        119
+      ],
+      "accounts": [
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "feed",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "create_trader",
+      "discriminator": [
+        170,
+        181,
+        132,
+        39,
+        231,
+        215,
+        137,
+        193
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "trader",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "portfolio",
+          "type": "u8"
+        },
+        {
+          "name": "subaccount",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "delegate",
+      "discriminator": [
+        90,
+        147,
+        75,
+        178,
+        85,
+        88,
+        4,
+        137
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "position_authority",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "deposit",
+      "discriminator": [
+        242,
+        35,
+        198,
+        137,
+        82,
+        225,
+        242,
+        182
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "trader",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "user_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "fund_isolated",
+      "docs": [
+        "Move collateral from the cross account (subaccount 0) to an isolated one."
+      ],
+      "discriminator": [
+        154,
+        51,
+        119,
+        134,
+        76,
+        151,
+        94,
+        146
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "cross",
+            "isolated"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "cross",
+          "writable": true
+        },
+        {
+          "name": "isolated",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "init_config",
+      "discriminator": [
+        23,
+        235,
+        115,
+        232,
+        168,
+        96,
+        1,
+        231
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "treasury"
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "rent",
+          "address": "SysvarRent111111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "keeper",
+          "type": "pubkey"
+        },
+        {
+          "name": "backstop",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "liquidate",
+      "docs": [
+        "Anyone, against an account at tier 3 or worse: cancel its orders, then close up to `lots`",
+        "through the book (each step capped at 10% of the depth near the mark). The 1% fee goes",
+        "half to the caller and half to the backstop. Never while the Feed is halted."
+      ],
+      "discriminator": [
+        223,
+        179,
+        226,
+        125,
+        48,
+        46,
+        39,
+        74
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "feed",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "splines",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true
+        },
+        {
+          "name": "backstop",
+          "writable": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "caller_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "lots",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "mark_covered",
+      "docs": [
+        "Anyone: set or clear an isolated account's `covered` flag."
+      ],
+      "discriminator": [
+        66,
+        143,
+        238,
+        120,
+        61,
+        199,
+        194,
+        23
+      ],
+      "accounts": [
+        {
+          "name": "market"
+        },
+        {
+          "name": "trader",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "place_conditional",
+      "discriminator": [
+        228,
+        66,
+        122,
+        55,
+        8,
+        56,
+        68,
+        2
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "feed",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "splines",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "ConditionalArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "place_order",
+      "discriminator": [
+        51,
+        194,
+        155,
+        175,
+        109,
+        130,
+        96,
+        106
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "feed",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "splines",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "PlaceOrderArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "register_spline",
+      "discriminator": [
+        30,
+        176,
+        160,
+        79,
+        252,
+        117,
+        241,
+        58
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "splines",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "max_long_lots",
+          "type": "u64"
+        },
+        {
+          "name": "max_short_lots",
+          "type": "u64"
+        },
+        {
+          "name": "leverage_decrease_bps",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "remove_spline",
+      "discriminator": [
+        220,
+        41,
+        30,
+        23,
+        95,
+        24,
+        159,
+        159
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "splines",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "set_config",
+      "discriminator": [
+        108,
+        158,
+        154,
+        175,
+        212,
+        98,
+        52,
+        66
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "keeper",
+          "type": "pubkey"
+        },
+        {
+          "name": "backstop",
+          "type": "pubkey"
+        },
+        {
+          "name": "tiers",
+          "type": {
+            "array": [
+              {
+                "defined": {
+                  "name": "Tier"
+                }
+              },
+              3
+            ]
+          }
+        },
+        {
+          "name": "paused",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "set_params",
+      "discriminator": [
+        27,
+        234,
+        178,
+        52,
+        147,
+        2,
+        187,
+        141
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "MarketParams"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "settle_market",
+      "docs": [
+        "Anyone, after the Feed is Final: cancel every order and spline, settle funding a last time."
+      ],
+      "discriminator": [
+        193,
+        153,
+        95,
+        216,
+        166,
+        6,
+        144,
+        217
+      ],
+      "accounts": [
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "feed",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "splines",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "settle_position",
+      "docs": [
+        "Anyone: close one account's position at the final price (0 or $1 a contract). A shortfall",
+        "goes to the backstop."
+      ],
+      "discriminator": [
+        33,
+        156,
+        74,
+        218,
+        215,
+        42,
+        112,
+        175
+      ],
+      "accounts": [
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "trader",
+          "writable": true
+        },
+        {
+          "name": "backstop",
+          "writable": true,
+          "relations": [
+            "config"
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "sweep_isolated",
+      "docs": [
+        "Anyone: once an isolated account holds nothing, its collateral goes back to the cross account."
+      ],
+      "discriminator": [
+        127,
+        208,
+        26,
+        29,
+        236,
+        139,
+        74,
+        131
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "cross",
+          "writable": true
+        },
+        {
+          "name": "isolated",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "trigger_conditional",
+      "docs": [
+        "Anyone (the keeper does): fire a conditional order whose condition holds. A NextScoreBy",
+        "order is cancelled if the other side scored first; anything is cancelled once the Feed is Final."
+      ],
+      "discriminator": [
+        123,
+        28,
+        50,
+        46,
+        87,
+        161,
+        45,
+        143
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "feed",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "splines",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "id",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "update_spline",
+      "docs": [
+        "Requote the whole spline in one update: a new mid and up to 10 regions a side."
+      ],
+      "discriminator": [
+        166,
+        181,
+        157,
+        211,
+        79,
+        118,
+        243,
+        229
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "splines",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "trader",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "mid_ticks",
+          "type": "u32"
+        },
+        {
+          "name": "bids",
+          "type": {
+            "vec": {
+              "defined": {
+                "name": "RegionArgs"
+              }
+            }
+          }
+        },
+        {
+          "name": "asks",
+          "type": {
+            "vec": {
+              "defined": {
+                "name": "RegionArgs"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "withdraw",
+      "docs": [
+        "Must leave the account Safe (tier 0)."
+      ],
+      "discriminator": [
+        183,
+        18,
+        70,
+        156,
+        148,
+        109,
+        161,
+        34
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "trader"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "trader",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "user_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "withdraw_fees",
+      "docs": [
+        "Fees accrued in a market go to the treasury."
+      ],
+      "discriminator": [
+        198,
+        212,
+        171,
+        109,
+        144,
+        215,
+        174,
+        89
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "treasury",
+          "writable": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Feed",
+      "discriminator": [
+        69,
+        191,
+        16,
+        227,
+        132,
+        187,
+        84,
+        227
+      ]
+    },
+    {
+      "name": "PerpMarket",
+      "discriminator": [
+        10,
+        223,
+        12,
+        44,
+        107,
+        245,
+        55,
+        247
+      ]
+    },
+    {
+      "name": "PerpsConfig",
+      "discriminator": [
+        32,
+        255,
+        92,
+        155,
+        151,
+        173,
+        45,
+        156
+      ]
+    },
+    {
+      "name": "Splines",
+      "discriminator": [
+        201,
+        59,
+        48,
+        167,
+        99,
+        247,
+        188,
+        41
+      ]
+    },
+    {
+      "name": "Trader",
+      "discriminator": [
+        74,
+        133,
+        32,
+        105,
+        47,
+        50,
+        5,
+        238
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "CollateralMoved",
+      "discriminator": [
+        54,
+        113,
+        80,
+        108,
+        2,
+        191,
+        63,
+        112
+      ]
+    },
+    {
+      "name": "ConditionalDone",
+      "discriminator": [
+        246,
+        156,
+        24,
+        26,
+        32,
+        131,
+        147,
+        234
+      ]
+    },
+    {
+      "name": "ConditionalPlaced",
+      "discriminator": [
+        221,
+        45,
+        118,
+        69,
+        73,
+        88,
+        30,
+        245
+      ]
+    },
+    {
+      "name": "CoveredSet",
+      "discriminator": [
+        39,
+        69,
+        80,
+        147,
+        109,
+        232,
+        201,
+        141
+      ]
+    },
+    {
+      "name": "Deleveraged",
+      "discriminator": [
+        34,
+        71,
+        31,
+        45,
+        212,
+        184,
+        131,
+        185
+      ]
+    },
+    {
+      "name": "FundingPaid",
+      "discriminator": [
+        49,
+        144,
+        40,
+        44,
+        241,
+        140,
+        110,
+        154
+      ]
+    },
+    {
+      "name": "Liquidated",
+      "discriminator": [
+        231,
+        57,
+        55,
+        75,
+        0,
+        170,
+        246,
+        68
+      ]
+    },
+    {
+      "name": "MarketAdded",
+      "discriminator": [
+        170,
+        8,
+        231,
+        175,
+        249,
+        85,
+        111,
+        175
+      ]
+    },
+    {
+      "name": "MarketSettled",
+      "discriminator": [
+        237,
+        212,
+        22,
+        175,
+        201,
+        117,
+        215,
+        99
+      ]
+    },
+    {
+      "name": "OrderCancelled",
+      "discriminator": [
+        108,
+        56,
+        128,
+        68,
+        168,
+        113,
+        168,
+        239
+      ]
+    },
+    {
+      "name": "OrderRested",
+      "discriminator": [
+        90,
+        218,
+        178,
+        253,
+        103,
+        242,
+        67,
+        57
+      ]
+    },
+    {
+      "name": "PerpFill",
+      "discriminator": [
+        163,
+        168,
+        78,
+        157,
+        14,
+        214,
+        127,
+        155
+      ]
+    },
+    {
+      "name": "PositionSettled",
+      "discriminator": [
+        75,
+        100,
+        92,
+        189,
+        245,
+        116,
+        252,
+        221
+      ]
+    },
+    {
+      "name": "SplineUpdated",
+      "discriminator": [
+        74,
+        107,
+        151,
+        73,
+        105,
+        251,
+        192,
+        178
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "BadParams",
+      "msg": "Bad parameters"
+    },
+    {
+      "code": 6001,
+      "name": "Paused",
+      "msg": "Paused"
+    },
+    {
+      "code": 6002,
+      "name": "Unauthorized",
+      "msg": "Not allowed for this signer"
+    },
+    {
+      "code": 6003,
+      "name": "MarketClosed",
+      "msg": "Market is not open for this"
+    },
+    {
+      "code": 6004,
+      "name": "Halted",
+      "msg": "The Feed is halted: only cancels and reduce-only orders, no liquidations"
+    },
+    {
+      "code": 6005,
+      "name": "BadPrice",
+      "msg": "Price must be 1 to 999 ticks"
+    },
+    {
+      "code": 6006,
+      "name": "OutsideBand",
+      "msg": "Limit price outside the band around the index"
+    },
+    {
+      "code": 6007,
+      "name": "BadBook",
+      "msg": "Book account is not valid"
+    },
+    {
+      "code": 6008,
+      "name": "BookFull",
+      "msg": "Book is full"
+    },
+    {
+      "code": 6009,
+      "name": "TooManyOrders",
+      "msg": "At most 64 resting orders per side per trader"
+    },
+    {
+      "code": 6010,
+      "name": "PostOnlyWouldCross",
+      "msg": "Post-only order would cross"
+    },
+    {
+      "code": 6011,
+      "name": "FillOrKillNotFilled",
+      "msg": "Fill-or-kill could not fill its minimum"
+    },
+    {
+      "code": 6012,
+      "name": "SelfTrade",
+      "msg": "Order would trade with itself"
+    },
+    {
+      "code": 6013,
+      "name": "MissingMaker",
+      "msg": "A maker's trader account is missing"
+    },
+    {
+      "code": 6014,
+      "name": "ReduceOnly",
+      "msg": "Reduce-only order would not reduce"
+    },
+    {
+      "code": 6015,
+      "name": "InsufficientMargin",
+      "msg": "Not enough margin"
+    },
+    {
+      "code": 6016,
+      "name": "InsufficientCollateral",
+      "msg": "Not enough collateral"
+    },
+    {
+      "code": 6017,
+      "name": "TooManyPositions",
+      "msg": "At most 8 positions per account"
+    },
+    {
+      "code": 6018,
+      "name": "IsolatedOneMarket",
+      "msg": "An isolated account holds one market"
+    },
+    {
+      "code": 6019,
+      "name": "TooManyConditionals",
+      "msg": "At most 8 conditional orders per account"
+    },
+    {
+      "code": 6020,
+      "name": "ConditionalNotFound",
+      "msg": "Conditional order not found"
+    },
+    {
+      "code": 6021,
+      "name": "NotTriggered",
+      "msg": "Condition not met"
+    },
+    {
+      "code": 6022,
+      "name": "SplineAccount",
+      "msg": "Accounts with a spline can't place book orders"
+    },
+    {
+      "code": 6023,
+      "name": "TooManySplines",
+      "msg": "At most 8 splines per market"
+    },
+    {
+      "code": 6024,
+      "name": "SplineNotFound",
+      "msg": "Spline not found"
+    },
+    {
+      "code": 6025,
+      "name": "NotLiquidatable",
+      "msg": "Account is not at a tier that allows this"
+    },
+    {
+      "code": 6026,
+      "name": "Covered",
+      "msg": "Covered accounts are never liquidated"
+    },
+    {
+      "code": 6027,
+      "name": "NoPosition",
+      "msg": "No position in this market"
+    },
+    {
+      "code": 6028,
+      "name": "NoLiquidity",
+      "msg": "Nothing filled"
+    },
+    {
+      "code": 6029,
+      "name": "LiquidationDidNotHelp",
+      "msg": "Liquidation step must improve the account's health"
+    },
+    {
+      "code": 6030,
+      "name": "StillOpen",
+      "msg": "Isolated account still holds a position"
+    },
+    {
+      "code": 6031,
+      "name": "NotFinal",
+      "msg": "The Feed is not Final"
+    },
+    {
+      "code": 6032,
+      "name": "Overflow",
+      "msg": "Arithmetic overflow"
+    }
+  ],
+  "types": [
+    {
+      "name": "CollateralMoved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "i64"
+          },
+          {
+            "name": "kind",
+            "docs": [
+              "0 deposit, 1 withdraw, 2 fund isolated, 3 sweep."
+            ],
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Conditional",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "id",
+            "type": "u32"
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          },
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "trigger",
+            "type": "u8"
+          },
+          {
+            "name": "trigger_price_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "param_a",
+            "docs": [
+              "NextScoreBy: 0 home, 1 away. PeriodEnds: the period. ScoreIs: home score."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "param_b",
+            "docs": [
+              "ScoreIs: away score."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "play_seq_at",
+            "type": "u32"
+          },
+          {
+            "name": "score_home_at",
+            "type": "u16"
+          },
+          {
+            "name": "score_away_at",
+            "type": "u16"
+          },
+          {
+            "name": "buy",
+            "type": "bool"
+          },
+          {
+            "name": "lots",
+            "docs": [
+              "0 = the whole position (closing orders)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "slippage_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "reduce_only",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ConditionalArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "trigger",
+            "type": {
+              "defined": {
+                "name": "Trigger"
+              }
+            }
+          },
+          {
+            "name": "side",
+            "docs": [
+              "For event triggers that open or add. Ignored by TP/SL, which always close."
+            ],
+            "type": {
+              "defined": {
+                "name": "OrderSide"
+              }
+            }
+          },
+          {
+            "name": "lots",
+            "docs": [
+              "0 with `reduce_only` closes the whole position."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "slippage_ppm",
+            "docs": [
+              "0 = default (TP 0.25%, SL and events 10%)."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "reduce_only",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ConditionalDone",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "type": "u32"
+          },
+          {
+            "name": "fired",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ConditionalPlaced",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "id",
+            "type": "u32"
+          },
+          {
+            "name": "trigger",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CoveredSet",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "covered",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Deleveraged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "loser",
+            "type": "pubkey"
+          },
+          {
+            "name": "winner",
+            "type": "pubkey"
+          },
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "lots",
+            "type": "u64"
+          },
+          {
+            "name": "price_ppm",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Feed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "game_id",
+            "type": {
+              "array": [
+                "u8",
+                40
+              ]
+            }
+          },
+          {
+            "name": "game_hash",
+            "type": {
+              "array": [
+                "u8",
+                16
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "docs": [
+              "0 home, 1 away, 2 draw."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "price_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "twap_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "spread_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "venues",
+            "docs": [
+              "1 World, 2 Polymarket, 4 Kalshi."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "publish_ts",
+            "type": "i64"
+          },
+          {
+            "name": "seq",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "final_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "score_home",
+            "type": "u16"
+          },
+          {
+            "name": "score_away",
+            "type": "u16"
+          },
+          {
+            "name": "period",
+            "type": "u8"
+          },
+          {
+            "name": "play_seq",
+            "type": "u32"
+          },
+          {
+            "name": "last_play",
+            "type": "u8"
+          },
+          {
+            "name": "history",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "Sample"
+                  }
+                },
+                64
+              ]
+            }
+          },
+          {
+            "name": "history_head",
+            "docs": [
+              "Next slot to write in `history`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "history_len",
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FundingPaid",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "hourly_rate_ppm",
+            "type": "i64"
+          },
+          {
+            "name": "cum_funding",
+            "type": "i128"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Liquidated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "lots",
+            "type": "u64"
+          },
+          {
+            "name": "fee",
+            "type": "u64"
+          },
+          {
+            "name": "step",
+            "docs": [
+              "3 through the book, 4 backstop."
+            ],
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketAdded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "feed",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketParams",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "taker_fee_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "maker_fee_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "liq_fee_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "funding_interest_ppm",
+            "type": "i32"
+          },
+          {
+            "name": "funding_clamp_ppm",
+            "type": "i32"
+          },
+          {
+            "name": "funding_cap_hourly_ppm",
+            "type": "i32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketSettled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "final_ppm",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OrderCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "order_id",
+            "type": "u64"
+          },
+          {
+            "name": "lots",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OrderRested",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "order_id",
+            "type": "u64"
+          },
+          {
+            "name": "buy",
+            "type": "bool"
+          },
+          {
+            "name": "price_ticks",
+            "type": "u32"
+          },
+          {
+            "name": "lots",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OrderSide",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Buy"
+          },
+          {
+            "name": "Sell"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OrderType",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Limit"
+          },
+          {
+            "name": "PostOnly"
+          },
+          {
+            "name": "ImmediateOrCancel"
+          },
+          {
+            "name": "FillOrKill"
+          },
+          {
+            "name": "Market"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PerpFill",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "taker",
+            "type": "pubkey"
+          },
+          {
+            "name": "maker",
+            "type": "pubkey"
+          },
+          {
+            "name": "price_ticks",
+            "type": "u32"
+          },
+          {
+            "name": "lots",
+            "type": "u64"
+          },
+          {
+            "name": "taker_buy",
+            "type": "bool"
+          },
+          {
+            "name": "external",
+            "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PerpMarket",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "book",
+            "type": "pubkey"
+          },
+          {
+            "name": "splines",
+            "type": "pubkey"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "params",
+            "type": {
+              "defined": {
+                "name": "MarketParams"
+              }
+            }
+          },
+          {
+            "name": "cum_funding",
+            "docs": [
+              "Funding paid by longs per contract, USDC * 1e12."
+            ],
+            "type": "i128"
+          },
+          {
+            "name": "premium_sum",
+            "type": "i64"
+          },
+          {
+            "name": "premium_samples",
+            "type": "u32"
+          },
+          {
+            "name": "last_premium_ts",
+            "type": "i64"
+          },
+          {
+            "name": "last_funding_ts",
+            "type": "i64"
+          },
+          {
+            "name": "last_hourly_rate_ppm",
+            "type": "i64"
+          },
+          {
+            "name": "basis_ema",
+            "type": "i64"
+          },
+          {
+            "name": "ema_slot",
+            "type": "u64"
+          },
+          {
+            "name": "mark_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "final_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "open_positions",
+            "type": "u32"
+          },
+          {
+            "name": "fees_accrued",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PerpsConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "keeper",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury",
+            "type": "pubkey"
+          },
+          {
+            "name": "vault",
+            "type": "pubkey"
+          },
+          {
+            "name": "backstop",
+            "docs": [
+              "The house's backstop trader account."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "feed_program",
+            "type": "pubkey"
+          },
+          {
+            "name": "tiers",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "Tier"
+                  }
+                },
+                3
+              ]
+            }
+          },
+          {
+            "name": "paused",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "vault_bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PlaceOrderArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "side",
+            "type": {
+              "defined": {
+                "name": "OrderSide"
+              }
+            }
+          },
+          {
+            "name": "price_ticks",
+            "docs": [
+              "0.1 cent ticks, 1..=999. Ignored for Market."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "lots",
+            "docs": [
+              "Lots of 0.01 contract."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "kind",
+            "type": {
+              "defined": {
+                "name": "OrderType"
+              }
+            }
+          },
+          {
+            "name": "reduce_only",
+            "type": "bool"
+          },
+          {
+            "name": "min_fill_lots",
+            "type": "u64"
+          },
+          {
+            "name": "last_valid_slot",
+            "type": "u64"
+          },
+          {
+            "name": "match_limit",
+            "type": "u32"
+          },
+          {
+            "name": "self_trade",
+            "type": {
+              "defined": {
+                "name": "SelfTradeMode"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Position",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "docs": [
+              "Default (all zeros) = empty slot."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "lots",
+            "type": "i64"
+          },
+          {
+            "name": "quote",
+            "docs": [
+              "|entry notional| in micro-USDC; entry = quote / |lots|."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "funding_snapshot",
+            "type": "i128"
+          },
+          {
+            "name": "bid_lots",
+            "docs": [
+              "Resting non-reduce-only lots, for initial margin."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "ask_lots",
+            "type": "u64"
+          },
+          {
+            "name": "last_mark_ppm",
+            "docs": [
+              "The last mark this account saw for the market (used for margin when it isn't passed)."
+            ],
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PositionSettled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "trader",
+            "type": "pubkey"
+          },
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "lots",
+            "type": "i64"
+          },
+          {
+            "name": "final_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "pnl",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Region",
+      "docs": [
+        "One spline region: `density` lots at every tick offset in `start..end`."
+      ],
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "start",
+            "type": "u32"
+          },
+          {
+            "name": "end",
+            "type": "u32"
+          },
+          {
+            "name": "density",
+            "type": "u64"
+          },
+          {
+            "name": "filled",
+            "docs": [
+              "Lots taken since the last update, from the inside out."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "hidden_take",
+            "type": "u64"
+          },
+          {
+            "name": "lifespan_slots",
+            "docs": [
+              "0 = no expiry."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "created_slot",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RegionArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "start",
+            "type": "u32"
+          },
+          {
+            "name": "end",
+            "type": "u32"
+          },
+          {
+            "name": "density",
+            "type": "u64"
+          },
+          {
+            "name": "hidden_take",
+            "type": "u64"
+          },
+          {
+            "name": "lifespan_slots",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Sample",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "publish_ts",
+            "type": "i64"
+          },
+          {
+            "name": "price_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "twap_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "play_seq",
+            "type": "u32"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SelfTradeMode",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Abort"
+          },
+          {
+            "name": "CancelProvide"
+          },
+          {
+            "name": "DecrementTake"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Spline",
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "docs": [
+              "The market maker's trader account."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "max_long_lots",
+            "type": "u64"
+          },
+          {
+            "name": "max_short_lots",
+            "type": "u64"
+          },
+          {
+            "name": "leverage_decrease_bps",
+            "type": "u32"
+          },
+          {
+            "name": "mid_ticks",
+            "type": "u32"
+          },
+          {
+            "name": "n_bid",
+            "type": "u8"
+          },
+          {
+            "name": "n_ask",
+            "type": "u8"
+          },
+          {
+            "name": "active",
+            "type": "u8"
+          },
+          {
+            "name": "_pad",
+            "type": {
+              "array": [
+                "u8",
+                5
+              ]
+            }
+          },
+          {
+            "name": "bids",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "Region"
+                  }
+                },
+                10
+              ]
+            }
+          },
+          {
+            "name": "asks",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "Region"
+                  }
+                },
+                10
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "SplineUpdated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "mid_ticks",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Splines",
+      "serialization": "bytemuck",
+      "repr": {
+        "kind": "c"
+      },
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "splines",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "Spline"
+                  }
+                },
+                8
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Tier",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "max_lots",
+            "docs": [
+              "Up to this many lots (0.01 contract each)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "max_leverage",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Trader",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "position_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "portfolio",
+            "type": "u8"
+          },
+          {
+            "name": "subaccount",
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "collateral",
+            "docs": [
+              "Deposits plus realised PnL, funding and fees. Can go negative; the backstop covers that."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "covered",
+            "docs": [
+              "An isolated account whose collateral covers the most its position can lose: never liquidated."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "has_spline",
+            "type": "bool"
+          },
+          {
+            "name": "positions",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "Position"
+                  }
+                },
+                8
+              ]
+            }
+          },
+          {
+            "name": "conditionals",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "Conditional"
+                  }
+                },
+                8
+              ]
+            }
+          },
+          {
+            "name": "next_conditional_id",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Trigger",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "TakeProfit",
+            "fields": [
+              {
+                "name": "price_ppm",
+                "type": "u32"
+              }
+            ]
+          },
+          {
+            "name": "StopLoss",
+            "fields": [
+              {
+                "name": "price_ppm",
+                "type": "u32"
+              }
+            ]
+          },
+          {
+            "name": "HomeScores"
+          },
+          {
+            "name": "AwayScores"
+          },
+          {
+            "name": "NextScoreBy",
+            "fields": [
+              {
+                "name": "away",
+                "type": "bool"
+              }
+            ]
+          },
+          {
+            "name": "PeriodEnds",
+            "fields": [
+              {
+                "name": "period",
+                "type": "u8"
+              }
+            ]
+          },
+          {
+            "name": "ScoreIs",
+            "fields": [
+              {
+                "name": "home",
+                "type": "u16"
+              },
+              {
+                "name": "away",
+                "type": "u16"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

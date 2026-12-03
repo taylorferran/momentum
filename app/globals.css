@@ -1,0 +1,125 @@
+@import 'tailwindcss';
+
+/*
+ * Gameday: a light page, white cards on a pale grey, one blue for the main
+ * action. Green and red mean up and down (and Yes and No); nothing else.
+ */
+@theme {
+  --color-page: #F4F4F6;
+  --color-ink: #161616;
+  --color-second: #3A3A3F;
+  --color-muted: #6E6E73;
+  --color-dim: #8C8C92;
+  --color-line: #E4E4E8;
+  --color-accent: #177AEB;
+  --color-up: #3DA046;
+  --color-down: #DC3C39;
+  --color-yes: #2B8A3E;
+  --color-no: #C4302F;
+  --color-info: #177AEB;
+  --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --animate-slide-up: slide-up 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-fade-in: fade-in 0.2s ease-out;
+  --animate-line-in: line-in 0.3s ease-out;
+  --animate-live: live 1.6s ease-in-out infinite;
+  --animate-drop: drop 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+
+  @keyframes slide-up { from { transform: translateY(100%) } to { transform: none } }
+  @keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes line-in { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
+  @keyframes live { 50% { opacity: 0.35 } }
+  @keyframes drop { from { opacity: 0; transform: translate(-50%, -16px) } to { opacity: 1; transform: translate(-50%, 0) } }
+}
+
+/* A white card: hairline edge, a soft drop. */
+@utility puff {
+  background: #fff;
+  box-shadow: 0 1px 2px #0000000d, 0 12px 32px -16px #0000002e, 0 0 0 1px #0000000d;
+}
+/* A flat panel on the page, edged but not raised (the chart, a list). */
+@utility flat {
+  background: #fff;
+  border: 1px solid #ececef;
+}
+/* Sunk into its card: inputs, segmented controls. */
+@utility well {
+  background: #f4f4f6;
+  box-shadow: inset 0 1px 2px #0000000a, 0 0 0 1px #e4e4e8;
+}
+/* A quiet button: white, an edge, a lit top. */
+@utility pill {
+  color: #161616;
+  background: #fff;
+  box-shadow: 0 1px 2px #00000014, 0 0 0 1px #0000000f, inset 0 1px #fff;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.14s;
+  &:hover:not(:disabled) { background: #fafafb }
+  &:active:not(:disabled) { transform: translateY(1px) scale(0.98) }
+}
+/* The picked one in a row of choices. */
+@utility pill-on {
+  color: #fff;
+  background: #161616;
+  box-shadow: 0 1px 2px #00000024;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+  &:active:not(:disabled) { transform: translateY(1px) scale(0.98) }
+}
+/* The main action: a glossy blue. */
+@utility pill-accent {
+  color: #fff;
+  background: linear-gradient(#85c4f5 0%, #6cb6f4 12%, #54a7f2 20%, #3a95ef 30%, #2685ed 40%, #197aea 50%, #1673e1 60%, #156fdc 70%, #1470dc 80%, #1776e3 100%);
+  box-shadow: inset 0 1.5px 3px #1e74d54d, inset 0 -1px #9bdbffcc, inset 0 -1.5px 6px #ffffff4d, inset 0 0 0 1.5px #fff3,
+    0 3px 6px #0000001a, 0 1px 1px #00000026, 0 6px 12px -3px #1f4ee833;
+  text-shadow: 0 1px 1px #0000002e;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s;
+  &:hover:not(:disabled) { filter: brightness(1.05) }
+  &:active:not(:disabled) { transform: translateY(1px) scale(0.98) }
+}
+@utility pill-yes {
+  color: #fff;
+  background: linear-gradient(#5cc46e 0%, #3da046 50%, #2f8c39 100%);
+  box-shadow: inset 0 1px #ffffff59, 0 1px 2px #00000024, 0 4px 10px -4px #2b8a3e80;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s;
+  &:hover:not(:disabled) { filter: brightness(1.05) }
+  &:active:not(:disabled) { transform: translateY(1px) scale(0.98) }
+}
+@utility pill-no {
+  color: #fff;
+  background: linear-gradient(#ec6a66 0%, #dc3c39 50%, #c4302f 100%);
+  box-shadow: inset 0 1px #ffffff59, 0 1px 2px #00000024, 0 4px 10px -4px #c4302f80;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s;
+  &:hover:not(:disabled) { filter: brightness(1.05) }
+  &:active:not(:disabled) { transform: translateY(1px) scale(0.98) }
+}
+/* Team marks: a white coin with an edge. */
+@utility ball {
+  color: #161616;
+  background: linear-gradient(#fff, #f2f2f4);
+  box-shadow: 0 1px 2px #00000014, 0 0 0 1px #0000000f, inset 0 1px #fff;
+}
+@utility ball-accent {
+  background: linear-gradient(135deg, #85c4f5, #177aeb);
+  box-shadow: 0 0 0 1px #0000000f;
+}
+
+@layer base {
+  html { background: #f4f4f6; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; color-scheme: light }
+  body { color: #161616; overflow-x: hidden }
+  button:not(:disabled), [role='button'] { cursor: pointer }
+  button:disabled { cursor: not-allowed }
+  :focus-visible { outline: 2px solid #177aeb; outline-offset: 2px }
+  input[type='number']::-webkit-inner-spin-button { appearance: none }
+}
+
+/* Edges of a sideways list fade, so it reads as more to come. */
+@utility fade-x {
+  mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 32px), transparent 100%);
+}
+
+@utility scrollbar-hide {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important }
+}

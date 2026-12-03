@@ -1,0 +1,12 @@
+[package]
+name = "gameday-book"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.84"
+description = "Shared on-chain order book: price-time priority over a fixed slab of account bytes"
+
+[lib]
+name = "book"
+
+[dependencies]
+bytemuck = { workspace = true }

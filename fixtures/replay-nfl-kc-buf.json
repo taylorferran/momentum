@@ -1,0 +1,4582 @@
+{
+ "version": 1,
+ "title": "Chiefs at Bills, final six minutes",
+ "kind": "scripted",
+ "startIso": "2026-12-07T00:10:00.000Z",
+ "durationMs": 175000,
+ "mockAtMs": 70000,
+ "focusGameId": "nfl-2026-12-06-kc-buf",
+ "games": [
+  {
+   "id": "nfl-2026-12-06-kc-buf",
+   "league": "nfl",
+   "home": {
+    "code": "buf",
+    "name": "Buffalo Bills",
+    "short": "Bills"
+   },
+   "away": {
+    "code": "kc",
+    "name": "Kansas City Chiefs",
+    "short": "Chiefs"
+   },
+   "startsAt": "2026-12-06T21:25:00.000Z",
+   "status": "live",
+   "score": {
+    "home": 17,
+    "away": 20,
+    "clock": "6:12",
+    "period": "Q4",
+    "possession": "home"
+   },
+   "externalIds": {
+    "jupiterEventIds": [],
+    "mentionedMarketIds": []
+   }
+  },
+  {
+   "id": "nfl-2026-12-06-lv-ind",
+   "league": "nfl",
+   "home": {
+    "code": "ind",
+    "name": "Indianapolis Colts",
+    "short": "Colts"
+   },
+   "away": {
+    "code": "lv",
+    "name": "Las Vegas Raiders",
+    "short": "Raiders"
+   },
+   "startsAt": "2026-12-06T21:05:00.000Z",
+   "status": "live",
+   "score": {
+    "home": 24,
+    "away": 13,
+    "clock": "3:40",
+    "period": "Q4",
+    "possession": "away"
+   },
+   "externalIds": {
+    "jupiterEventIds": [],
+    "mentionedMarketIds": []
+   }
+  },
+  {
+   "id": "nfl-2026-12-06-bal-nyj",
+   "league": "nfl",
+   "home": {
+    "code": "nyj",
+    "name": "New York Jets",
+    "short": "Jets"
+   },
+   "away": {
+    "code": "bal",
+    "name": "Baltimore Ravens",
+    "short": "Ravens"
+   },
+   "startsAt": "2026-12-07T01:20:00.000Z",
+   "status": "scheduled",
+   "externalIds": {
+    "jupiterEventIds": [],
+    "mentionedMarketIds": []
+   }
+  },
+  {
+   "id": "nfl-2026-12-07-nyg-sea",
+   "league": "nfl",
+   "home": {
+    "code": "sea",
+    "name": "Seattle Seahawks",
+    "short": "Seahawks"
+   },
+   "away": {
+    "code": "nyg",
+    "name": "New York Giants",
+    "short": "Giants"
+   },
+   "startsAt": "2026-12-08T01:15:00.000Z",
+   "status": "scheduled",
+   "externalIds": {
+    "jupiterEventIds": [],
+    "mentionedMarketIds": []
+   }
+  }
+ ],
+ "markets": [
+  {
+   "id": "mentioned:1796590000001:0",
+   "venue": "mentioned",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "word",
+   "title": "Blitz",
+   "yesPrice": 0.71,
+   "noPrice": 0.29000000000000004,
+   "volume": 148,
+   "status": "open",
+   "outcome": null,
+   "url": null,
+   "amm": {
+    "marketId": "1796590000001",
+    "wordIndex": 0,
+    "yesQty": "93723043",
+    "noQty": "40000000",
+    "b": "60000000",
+    "feeBps": 100,
+    "rakeBps": 100
+   }
+  },
+  {
+   "id": "mentioned:1796590000001:1",
+   "venue": "mentioned",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "word",
+   "title": "Fumble",
+   "yesPrice": 0.55,
+   "noPrice": 0.44999999999999996,
+   "volume": 203,
+   "status": "open",
+   "outcome": null,
+   "url": null,
+   "amm": {
+    "marketId": "1796590000001",
+    "wordIndex": 1,
+    "yesQty": "52040242",
+    "noQty": "40000000",
+    "b": "60000000",
+    "feeBps": 100,
+    "rakeBps": 100
+   }
+  },
+  {
+   "id": "mentioned:1796590000001:2",
+   "venue": "mentioned",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "word",
+   "title": "Overtime",
+   "yesPrice": 0.34,
+   "noPrice": 0.6599999999999999,
+   "volume": 176,
+   "status": "open",
+   "outcome": null,
+   "url": null,
+   "amm": {
+    "marketId": "1796590000001",
+    "wordIndex": 2,
+    "yesQty": "40000000",
+    "noQty": "79797653",
+    "b": "60000000",
+    "feeBps": 100,
+    "rakeBps": 100
+   }
+  },
+  {
+   "id": "mentioned:1796590000001:3",
+   "venue": "mentioned",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "word",
+   "title": "Playoffs",
+   "yesPrice": 0.48,
+   "noPrice": 0.52,
+   "volume": 92,
+   "status": "open",
+   "outcome": null,
+   "url": null,
+   "amm": {
+    "marketId": "1796590000001",
+    "wordIndex": 3,
+    "yesQty": "40000000",
+    "noQty": "44802562",
+    "b": "60000000",
+    "feeBps": 100,
+    "rakeBps": 100
+   }
+  },
+  {
+   "id": "mentioned:1796590000001:4",
+   "venue": "mentioned",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "word",
+   "title": "Snow",
+   "yesPrice": 0.62,
+   "noPrice": 0.38,
+   "volume": 61,
+   "status": "open",
+   "outcome": null,
+   "url": null,
+   "amm": {
+    "marketId": "1796590000001",
+    "wordIndex": 4,
+    "yesQty": "69372894",
+    "noQty": "40000000",
+    "b": "60000000",
+    "feeBps": 100,
+    "rakeBps": 100
+   }
+  },
+  {
+   "id": "mentioned:1796590000001:5",
+   "venue": "mentioned",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "word",
+   "title": "MVP",
+   "yesPrice": 0.29,
+   "noPrice": 0.71,
+   "volume": 84,
+   "status": "open",
+   "outcome": null,
+   "url": null,
+   "amm": {
+    "marketId": "1796590000001",
+    "wordIndex": 5,
+    "yesQty": "40000000",
+    "noQty": "93723043",
+    "b": "60000000",
+    "feeBps": 100,
+    "rakeBps": 100
+   }
+  },
+  {
+   "id": "world:DEMO-GAME-BUF",
+   "venue": "world",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "winner",
+   "title": "BUF Bills win",
+   "yesPrice": 0.38,
+   "noPrice": 0.62,
+   "volume": 842000,
+   "status": "open",
+   "outcome": null,
+   "url": "https://world.xyz",
+   "pick": "home"
+  },
+  {
+   "id": "world:DEMO-GAME-KC",
+   "venue": "world",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "winner",
+   "title": "KC Chiefs win",
+   "yesPrice": 0.62,
+   "noPrice": 0.38,
+   "volume": 911000,
+   "status": "open",
+   "outcome": null,
+   "url": "https://world.xyz",
+   "pick": "away"
+  },
+  {
+   "id": "world:DEMO-TOTAL-44",
+   "venue": "world",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "total",
+   "title": "KC@BUF Over 43.5",
+   "yesPrice": 0.46,
+   "noPrice": 0.54,
+   "volume": 120400,
+   "status": "open",
+   "outcome": null,
+   "url": "https://world.xyz",
+   "pick": "over",
+   "line": 43.5
+  },
+  {
+   "id": "world:DEMO-SPREAD-BUF3",
+   "venue": "world",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "spread",
+   "title": "BUF Bills -2.5",
+   "yesPrice": 0.31,
+   "noPrice": 0.69,
+   "volume": 64300,
+   "status": "open",
+   "outcome": null,
+   "url": "https://world.xyz",
+   "pick": "home",
+   "line": -2.5
+  },
+  {
+   "id": "polymarket:DEMO-ML-BUF",
+   "venue": "polymarket",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "winner",
+   "title": "Bills win",
+   "yesPrice": 0.385,
+   "noPrice": null,
+   "volume": 508000,
+   "status": "open",
+   "outcome": null,
+   "url": "https://jup.ag/prediction",
+   "pick": "home"
+  },
+  {
+   "id": "polymarket:DEMO-ML-KC",
+   "venue": "polymarket",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "winner",
+   "title": "Chiefs win",
+   "yesPrice": 0.615,
+   "noPrice": null,
+   "volume": 508000,
+   "status": "open",
+   "outcome": null,
+   "url": "https://jup.ag/prediction",
+   "pick": "away"
+  },
+  {
+   "id": "polymarket:DEMO-U475",
+   "venue": "polymarket",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "total",
+   "title": "Under 47.5",
+   "yesPrice": 0.66,
+   "noPrice": null,
+   "volume": 38900,
+   "status": "open",
+   "outcome": null,
+   "url": "https://jup.ag/prediction",
+   "pick": "under",
+   "line": 47.5
+  },
+  {
+   "id": "polymarket:DEMO-KC25",
+   "venue": "polymarket",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "spread",
+   "title": "Chiefs -2.5",
+   "yesPrice": 0.49,
+   "noPrice": null,
+   "volume": 71200,
+   "status": "open",
+   "outcome": null,
+   "url": "https://jup.ag/prediction",
+   "pick": "away",
+   "line": -2.5
+  },
+  {
+   "id": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "venue": "kalshi",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "winner",
+   "title": "Buffalo Bills win",
+   "yesPrice": 0.39,
+   "noPrice": 0.61,
+   "volume": 315000,
+   "status": "open",
+   "outcome": null,
+   "url": "https://kalshi.com/markets/kxnflgame",
+   "pick": "home"
+  },
+  {
+   "id": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "venue": "kalshi",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "kind": "winner",
+   "title": "Kansas City Chiefs win",
+   "yesPrice": 0.6,
+   "noPrice": 0.4,
+   "volume": 315000,
+   "status": "open",
+   "outcome": null,
+   "url": "https://kalshi.com/markets/kxnflgame",
+   "pick": "away"
+  },
+  {
+   "id": "world:DEMO2-GAME-IND",
+   "venue": "world",
+   "gameId": "nfl-2026-12-06-lv-ind",
+   "kind": "winner",
+   "title": "IND Colts win",
+   "yesPrice": 0.93,
+   "noPrice": 0.07,
+   "volume": 402000,
+   "status": "open",
+   "outcome": null,
+   "url": "https://world.xyz",
+   "pick": "home"
+  },
+  {
+   "id": "polymarket:DEMO2-ML-LV",
+   "venue": "polymarket",
+   "gameId": "nfl-2026-12-06-lv-ind",
+   "kind": "winner",
+   "title": "Raiders win",
+   "yesPrice": 0.075,
+   "noPrice": null,
+   "volume": 260000,
+   "status": "open",
+   "outcome": null,
+   "url": "https://jup.ag/prediction",
+   "pick": "away"
+  },
+  {
+   "id": "polymarket:DEMO3-ML-SEA",
+   "venue": "polymarket",
+   "gameId": "nfl-2026-12-07-nyg-sea",
+   "kind": "winner",
+   "title": "Seahawks win",
+   "yesPrice": 0.57,
+   "noPrice": null,
+   "volume": 93000,
+   "status": "open",
+   "outcome": null,
+   "url": "https://jup.ag/prediction",
+   "pick": "home"
+  }
+ ],
+ "holdings": [
+  {
+   "id": "h1",
+   "marketId": "mentioned:1796590000001:0",
+   "side": "yes",
+   "contracts": 14.1,
+   "costUsd": 9.4
+  },
+  {
+   "id": "h2",
+   "marketId": "mentioned:1796590000001:1",
+   "side": "yes",
+   "contracts": 16.8,
+   "costUsd": 8.2
+  },
+  {
+   "id": "h3",
+   "marketId": "mentioned:1796590000001:2",
+   "side": "no",
+   "contracts": 9.5,
+   "costUsd": 6
+  },
+  {
+   "id": "h4",
+   "marketId": "world:DEMO-GAME-BUF",
+   "side": "yes",
+   "contracts": 60,
+   "costUsd": 25.8
+  },
+  {
+   "id": "h5",
+   "marketId": "world:DEMO-TOTAL-44",
+   "side": "yes",
+   "contracts": 40,
+   "costUsd": 18
+  },
+  {
+   "id": "h6",
+   "marketId": "polymarket:DEMO-KC25",
+   "side": "yes",
+   "contracts": 25,
+   "costUsd": 12.75
+  },
+  {
+   "id": "h7",
+   "marketId": "world:DEMO2-GAME-IND",
+   "side": "yes",
+   "contracts": 30,
+   "costUsd": 17.4
+  },
+  {
+   "id": "h8",
+   "marketId": "polymarket:DEMO3-ML-SEA",
+   "side": "yes",
+   "contracts": 20,
+   "costUsd": 10.8
+  }
+ ],
+ "events": [
+  {
+   "t": 2000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Buffalo ball, first and ten at their own thirty-one, down three.",
+   "clock": "Q4 6:12"
+  },
+  {
+   "t": 3000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.38,
+   "no": 0.62
+  },
+  {
+   "t": 3000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.62,
+   "no": 0.38
+  },
+  {
+   "t": 3000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.38,
+   "no": null
+  },
+  {
+   "t": 3000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.62,
+   "no": null
+  },
+  {
+   "t": 3000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.39,
+   "no": 0.61
+  },
+  {
+   "t": 3000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.61,
+   "no": 0.39
+  },
+  {
+   "t": 3000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.5,
+   "no": null
+  },
+  {
+   "t": 3000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.31,
+   "no": 0.69
+  },
+  {
+   "t": 3000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.46,
+   "no": 0.54
+  },
+  {
+   "t": 3000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.67,
+   "no": null
+  },
+  {
+   "t": 3000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.93,
+   "no": 0.07
+  },
+  {
+   "t": 3000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.08,
+   "no": null
+  },
+  {
+   "t": 5000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:0",
+   "side": "yes",
+   "usd": 3
+  },
+  {
+   "t": 7000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.39,
+   "no": 0.61
+  },
+  {
+   "t": 7000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.61,
+   "no": 0.39
+  },
+  {
+   "t": 7000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.39,
+   "no": null
+  },
+  {
+   "t": 7000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.61,
+   "no": null
+  },
+  {
+   "t": 7000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.4,
+   "no": 0.6
+  },
+  {
+   "t": 7000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.59,
+   "no": 0.41
+  },
+  {
+   "t": 7000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.48,
+   "no": null
+  },
+  {
+   "t": 7000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.31,
+   "no": 0.69
+  },
+  {
+   "t": 7000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.47,
+   "no": 0.53
+  },
+  {
+   "t": 7000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.65,
+   "no": null
+  },
+  {
+   "t": 7000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.93,
+   "no": 0.07
+  },
+  {
+   "t": 7000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.08,
+   "no": null
+  },
+  {
+   "t": 7000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:1",
+   "side": "no",
+   "usd": 4
+  },
+  {
+   "t": 8000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Quick throw to the flat, gets about four before he is wrapped up.",
+   "clock": "Q4 5:58"
+  },
+  {
+   "t": 8000,
+   "type": "score",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "score": {
+    "home": 17,
+    "away": 20,
+    "clock": "5:58",
+    "period": "Q4",
+    "possession": "home"
+   },
+   "status": "live"
+  },
+  {
+   "t": 11000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.4,
+   "no": 0.6
+  },
+  {
+   "t": 11000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.6,
+   "no": 0.4
+  },
+  {
+   "t": 11000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.4,
+   "no": null
+  },
+  {
+   "t": 11000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.6,
+   "no": null
+  },
+  {
+   "t": 11000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.41,
+   "no": 0.59
+  },
+  {
+   "t": 11000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.58,
+   "no": 0.42
+  },
+  {
+   "t": 11000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.48,
+   "no": null
+  },
+  {
+   "t": 11000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.32,
+   "no": 0.68
+  },
+  {
+   "t": 11000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.48,
+   "no": 0.52
+  },
+  {
+   "t": 11000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.65,
+   "no": null
+  },
+  {
+   "t": 11000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.93,
+   "no": 0.07
+  },
+  {
+   "t": 11000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.07,
+   "no": null
+  },
+  {
+   "t": 13000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:0",
+   "side": "yes",
+   "usd": 6
+  },
+  {
+   "t": 14000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Second and six. They are bringing extra men up to the line here.",
+   "clock": "Q4 5:31"
+  },
+  {
+   "t": 15000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.41,
+   "no": 0.59
+  },
+  {
+   "t": 15000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.59,
+   "no": 0.41
+  },
+  {
+   "t": 15000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.41,
+   "no": null
+  },
+  {
+   "t": 15000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.59,
+   "no": null
+  },
+  {
+   "t": 15000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.42,
+   "no": 0.58
+  },
+  {
+   "t": 15000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.57,
+   "no": 0.43
+  },
+  {
+   "t": 15000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.47,
+   "no": null
+  },
+  {
+   "t": 15000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.33,
+   "no": 0.67
+  },
+  {
+   "t": 15000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.49,
+   "no": 0.51
+  },
+  {
+   "t": 15000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.64,
+   "no": null
+  },
+  {
+   "t": 15000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.94,
+   "no": 0.06
+  },
+  {
+   "t": 15000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.07,
+   "no": null
+  },
+  {
+   "t": 16000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:0",
+   "side": "yes",
+   "usd": 4
+  },
+  {
+   "t": 19000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.42,
+   "no": 0.58
+  },
+  {
+   "t": 19000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.58,
+   "no": 0.42
+  },
+  {
+   "t": 19000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.42,
+   "no": null
+  },
+  {
+   "t": 19000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.58,
+   "no": null
+  },
+  {
+   "t": 19000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.42,
+   "no": 0.58
+  },
+  {
+   "t": 19000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.56,
+   "no": 0.44
+  },
+  {
+   "t": 19000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.46,
+   "no": null
+  },
+  {
+   "t": 19000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.34,
+   "no": 0.66
+  },
+  {
+   "t": 19000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.51,
+   "no": 0.49
+  },
+  {
+   "t": 19000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.64,
+   "no": null
+  },
+  {
+   "t": 19000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.94,
+   "no": 0.06
+  },
+  {
+   "t": 19000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.07,
+   "no": null
+  },
+  {
+   "t": 20000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Here comes the blitz, and he gets it away just in time for a first down!",
+   "clock": "Q4 5:24"
+  },
+  {
+   "t": 20000,
+   "type": "lock",
+   "marketId": "mentioned:1796590000001:0",
+   "snippet": "Here comes the blitz, and he gets it away just in time for a first down!",
+   "clock": "Q4 5:24"
+  },
+  {
+   "t": 20000,
+   "type": "score",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "score": {
+    "home": 17,
+    "away": 20,
+    "clock": "5:24",
+    "period": "Q4",
+    "possession": "home"
+   },
+   "status": "live"
+  },
+  {
+   "t": 20000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.42,
+   "no": 0.58
+  },
+  {
+   "t": 20000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.58,
+   "no": 0.42
+  },
+  {
+   "t": 20000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.41,
+   "no": null
+  },
+  {
+   "t": 20000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.58,
+   "no": null
+  },
+  {
+   "t": 20000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.43,
+   "no": 0.57
+  },
+  {
+   "t": 20000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.56,
+   "no": 0.44
+  },
+  {
+   "t": 23000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.45,
+   "no": null
+  },
+  {
+   "t": 23000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.35,
+   "no": 0.65
+  },
+  {
+   "t": 23000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.52,
+   "no": 0.48
+  },
+  {
+   "t": 23000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.62,
+   "no": null
+  },
+  {
+   "t": 23000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.94,
+   "no": 0.06
+  },
+  {
+   "t": 23000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.06,
+   "no": null
+  },
+  {
+   "t": 24000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.44,
+   "no": 0.56
+  },
+  {
+   "t": 24000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.56,
+   "no": 0.44
+  },
+  {
+   "t": 24000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.44,
+   "no": null
+  },
+  {
+   "t": 24000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.57,
+   "no": null
+  },
+  {
+   "t": 24000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.44,
+   "no": 0.56
+  },
+  {
+   "t": 24000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.55,
+   "no": 0.45
+  },
+  {
+   "t": 24000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:2",
+   "side": "yes",
+   "usd": 5
+  },
+  {
+   "t": 25000,
+   "type": "resolve",
+   "marketId": "mentioned:1796590000001:0",
+   "outcome": true
+  },
+  {
+   "t": 27000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.44,
+   "no": null
+  },
+  {
+   "t": 27000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.36,
+   "no": 0.64
+  },
+  {
+   "t": 27000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.53,
+   "no": 0.47
+  },
+  {
+   "t": 27000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.62,
+   "no": null
+  },
+  {
+   "t": 27000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.95,
+   "no": 0.05
+  },
+  {
+   "t": 27000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.05,
+   "no": null
+  },
+  {
+   "t": 28000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.46,
+   "no": 0.54
+  },
+  {
+   "t": 28000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.55,
+   "no": 0.45
+  },
+  {
+   "t": 28000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.46,
+   "no": null
+  },
+  {
+   "t": 28000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.54,
+   "no": null
+  },
+  {
+   "t": 28000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.47,
+   "no": 0.53
+  },
+  {
+   "t": 28000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.52,
+   "no": 0.48
+  },
+  {
+   "t": 28000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:4",
+   "side": "no",
+   "usd": 5
+  },
+  {
+   "t": 30000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Into Kansas City territory now and this crowd knows what it means.",
+   "clock": "Q4 4:50"
+  },
+  {
+   "t": 31000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.44,
+   "no": null
+  },
+  {
+   "t": 31000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.36,
+   "no": 0.64
+  },
+  {
+   "t": 31000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.54,
+   "no": 0.46
+  },
+  {
+   "t": 31000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.61,
+   "no": null
+  },
+  {
+   "t": 31000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.95,
+   "no": 0.05
+  },
+  {
+   "t": 31000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.05,
+   "no": null
+  },
+  {
+   "t": 32000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.47,
+   "no": 0.53
+  },
+  {
+   "t": 32000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.53,
+   "no": 0.47
+  },
+  {
+   "t": 32000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.47,
+   "no": null
+  },
+  {
+   "t": 32000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.53,
+   "no": null
+  },
+  {
+   "t": 32000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.49,
+   "no": 0.51
+  },
+  {
+   "t": 32000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.5,
+   "no": 0.5
+  },
+  {
+   "t": 33000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:1",
+   "side": "yes",
+   "usd": 5
+  },
+  {
+   "t": 35000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.43,
+   "no": null
+  },
+  {
+   "t": 35000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.36,
+   "no": 0.64
+  },
+  {
+   "t": 35000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.55,
+   "no": 0.45
+  },
+  {
+   "t": 35000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.6,
+   "no": null
+  },
+  {
+   "t": 35000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.95,
+   "no": 0.05
+  },
+  {
+   "t": 35000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.06,
+   "no": null
+  },
+  {
+   "t": 36000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.5,
+   "no": 0.5
+  },
+  {
+   "t": 36000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.51,
+   "no": 0.49
+  },
+  {
+   "t": 36000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.49,
+   "no": null
+  },
+  {
+   "t": 36000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.51,
+   "no": null
+  },
+  {
+   "t": 36000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.5,
+   "no": 0.5
+  },
+  {
+   "t": 36000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.49,
+   "no": 0.51
+  },
+  {
+   "t": 38000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Play action, he has a man over the middle, down to the eighteen-yard line.",
+   "clock": "Q4 4:22"
+  },
+  {
+   "t": 38000,
+   "type": "score",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "score": {
+    "home": 17,
+    "away": 20,
+    "clock": "4:22",
+    "period": "Q4",
+    "possession": "home"
+   },
+   "status": "live"
+  },
+  {
+   "t": 38000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.5,
+   "no": 0.5
+  },
+  {
+   "t": 38000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.5,
+   "no": 0.5
+  },
+  {
+   "t": 38000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.5,
+   "no": null
+  },
+  {
+   "t": 38000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.5,
+   "no": null
+  },
+  {
+   "t": 38000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.5,
+   "no": 0.5
+  },
+  {
+   "t": 38000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.48,
+   "no": 0.52
+  },
+  {
+   "t": 39000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.42,
+   "no": null
+  },
+  {
+   "t": 39000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.37,
+   "no": 0.63
+  },
+  {
+   "t": 39000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.56,
+   "no": 0.44
+  },
+  {
+   "t": 39000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.61,
+   "no": null
+  },
+  {
+   "t": 39000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.95,
+   "no": 0.05
+  },
+  {
+   "t": 39000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.05,
+   "no": null
+  },
+  {
+   "t": 40000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:3",
+   "side": "yes",
+   "usd": 4
+  },
+  {
+   "t": 42000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.51,
+   "no": 0.49
+  },
+  {
+   "t": 42000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.49,
+   "no": 0.51
+  },
+  {
+   "t": 42000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.51,
+   "no": null
+  },
+  {
+   "t": 42000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.49,
+   "no": null
+  },
+  {
+   "t": 42000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.52,
+   "no": 0.48
+  },
+  {
+   "t": 42000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.46,
+   "no": 0.54
+  },
+  {
+   "t": 43000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.41,
+   "no": null
+  },
+  {
+   "t": 43000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.38,
+   "no": 0.62
+  },
+  {
+   "t": 43000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.57,
+   "no": 0.43
+  },
+  {
+   "t": 43000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.6,
+   "no": null
+  },
+  {
+   "t": 43000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.95,
+   "no": 0.05
+  },
+  {
+   "t": 43000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.05,
+   "no": null
+  },
+  {
+   "t": 46000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "First and goal. Handed off, and he is stopped a yard short.",
+   "clock": "Q4 3:49"
+  },
+  {
+   "t": 46000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.54,
+   "no": 0.46
+  },
+  {
+   "t": 46000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.47,
+   "no": 0.53
+  },
+  {
+   "t": 46000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.53,
+   "no": null
+  },
+  {
+   "t": 46000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.47,
+   "no": null
+  },
+  {
+   "t": 46000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.55,
+   "no": 0.45
+  },
+  {
+   "t": 46000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.44,
+   "no": 0.56
+  },
+  {
+   "t": 47000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.41,
+   "no": null
+  },
+  {
+   "t": 47000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.39,
+   "no": 0.61
+  },
+  {
+   "t": 47000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.59,
+   "no": 0.41
+  },
+  {
+   "t": 47000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.59,
+   "no": null
+  },
+  {
+   "t": 47000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.95,
+   "no": 0.05
+  },
+  {
+   "t": 47000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.05,
+   "no": null
+  },
+  {
+   "t": 50000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.54,
+   "no": 0.46
+  },
+  {
+   "t": 50000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.45,
+   "no": 0.55
+  },
+  {
+   "t": 50000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.55,
+   "no": null
+  },
+  {
+   "t": 50000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.46,
+   "no": null
+  },
+  {
+   "t": 50000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.56,
+   "no": 0.44
+  },
+  {
+   "t": 50000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.43,
+   "no": 0.57
+  },
+  {
+   "t": 50000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:5",
+   "side": "yes",
+   "usd": 3
+  },
+  {
+   "t": 51000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.41,
+   "no": null
+  },
+  {
+   "t": 51000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.4,
+   "no": 0.6
+  },
+  {
+   "t": 51000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.6,
+   "no": 0.4
+  },
+  {
+   "t": 51000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.58,
+   "no": null
+  },
+  {
+   "t": 51000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.96,
+   "no": 0.04
+  },
+  {
+   "t": 51000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.04,
+   "no": null
+  },
+  {
+   "t": 53000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.56,
+   "no": 0.44
+  },
+  {
+   "t": 53000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.44,
+   "no": 0.56
+  },
+  {
+   "t": 53000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.56,
+   "no": null
+  },
+  {
+   "t": 53000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.44,
+   "no": null
+  },
+  {
+   "t": 53000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.57,
+   "no": 0.43
+  },
+  {
+   "t": 53000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.42,
+   "no": 0.58
+  },
+  {
+   "t": 53000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.4,
+   "no": null
+  },
+  {
+   "t": 53000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.4,
+   "no": 0.6
+  },
+  {
+   "t": 53000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.6,
+   "no": 0.4
+  },
+  {
+   "t": 53000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.58,
+   "no": null
+  },
+  {
+   "t": 54000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Touchdown Buffalo! Straight up the middle and the stadium is shaking.",
+   "clock": "Q4 3:12"
+  },
+  {
+   "t": 54000,
+   "type": "score",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "score": {
+    "home": 23,
+    "away": 20,
+    "clock": "3:12",
+    "period": "Q4",
+    "possession": "home"
+   },
+   "status": "live"
+  },
+  {
+   "t": 54000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.73,
+   "no": 0.27
+  },
+  {
+   "t": 54000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.26,
+   "no": 0.74
+  },
+  {
+   "t": 54000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.74,
+   "no": null
+  },
+  {
+   "t": 54000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.26,
+   "no": null
+  },
+  {
+   "t": 54000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.75,
+   "no": 0.25
+  },
+  {
+   "t": 54000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.24,
+   "no": 0.76
+  },
+  {
+   "t": 54000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.21,
+   "no": null
+  },
+  {
+   "t": 54000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.62,
+   "no": 0.38
+  },
+  {
+   "t": 54000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 54000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.52,
+   "no": null
+  },
+  {
+   "t": 55000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.95,
+   "no": 0.05
+  },
+  {
+   "t": 55000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.04,
+   "no": null
+  },
+  {
+   "t": 56000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:2",
+   "side": "no",
+   "usd": 8
+  },
+  {
+   "t": 58000,
+   "type": "score",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "score": {
+    "home": 24,
+    "away": 20,
+    "clock": "3:12",
+    "period": "Q4",
+    "possession": "away"
+   },
+   "status": "live"
+  },
+  {
+   "t": 58000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.72,
+   "no": 0.28
+  },
+  {
+   "t": 58000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.27,
+   "no": 0.73
+  },
+  {
+   "t": 58000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.72,
+   "no": null
+  },
+  {
+   "t": 58000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.27,
+   "no": null
+  },
+  {
+   "t": 58000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.74,
+   "no": 0.26
+  },
+  {
+   "t": 58000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.25,
+   "no": 0.75
+  },
+  {
+   "t": 58000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.2,
+   "no": null
+  },
+  {
+   "t": 58000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.61,
+   "no": 0.39
+  },
+  {
+   "t": 58000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 58000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.52,
+   "no": null
+  },
+  {
+   "t": 59000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.96,
+   "no": 0.04
+  },
+  {
+   "t": 59000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.04,
+   "no": null
+  },
+  {
+   "t": 60000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 60000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 60000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 60000,
+   "type": "score",
+   "gameId": "nfl-2026-12-06-lv-ind",
+   "score": {
+    "home": 24,
+    "away": 13,
+    "clock": "1:58",
+    "period": "Q4",
+    "possession": "home"
+   },
+   "status": "live"
+  },
+  {
+   "t": 60000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:1",
+   "side": "no",
+   "usd": 6
+  },
+  {
+   "t": 62000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Extra point is good, so it is twenty-four to twenty, Bills by four.",
+   "clock": "Q4 3:12"
+  },
+  {
+   "t": 62000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.72,
+   "no": 0.28
+  },
+  {
+   "t": 62000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.28,
+   "no": 0.72
+  },
+  {
+   "t": 62000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.72,
+   "no": null
+  },
+  {
+   "t": 62000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.28,
+   "no": null
+  },
+  {
+   "t": 62000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.73,
+   "no": 0.27
+  },
+  {
+   "t": 62000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.26,
+   "no": 0.74
+  },
+  {
+   "t": 62000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.22,
+   "no": null
+  },
+  {
+   "t": 62000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.6,
+   "no": 0.4
+  },
+  {
+   "t": 62000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.52,
+   "no": null
+  },
+  {
+   "t": 64000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 64000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 64000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.04,
+   "no": null
+  },
+  {
+   "t": 64000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:3",
+   "side": "yes",
+   "usd": 6
+  },
+  {
+   "t": 66000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.71,
+   "no": 0.29
+  },
+  {
+   "t": 66000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.29,
+   "no": 0.71
+  },
+  {
+   "t": 66000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.7,
+   "no": null
+  },
+  {
+   "t": 66000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.3,
+   "no": null
+  },
+  {
+   "t": 66000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.72,
+   "no": 0.28
+  },
+  {
+   "t": 66000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.28,
+   "no": 0.72
+  },
+  {
+   "t": 66000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.22,
+   "no": null
+  },
+  {
+   "t": 66000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.6,
+   "no": 0.4
+  },
+  {
+   "t": 66000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.53,
+   "no": null
+  },
+  {
+   "t": 68000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 68000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.96,
+   "no": 0.04
+  },
+  {
+   "t": 68000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 70000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.7,
+   "no": 0.3
+  },
+  {
+   "t": 70000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.3,
+   "no": 0.7
+  },
+  {
+   "t": 70000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.7,
+   "no": null
+  },
+  {
+   "t": 70000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.3,
+   "no": null
+  },
+  {
+   "t": 70000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.7,
+   "no": 0.3
+  },
+  {
+   "t": 70000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.28,
+   "no": 0.72
+  },
+  {
+   "t": 70000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.22,
+   "no": null
+  },
+  {
+   "t": 70000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.59,
+   "no": 0.41
+  },
+  {
+   "t": 70000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.52,
+   "no": null
+  },
+  {
+   "t": 70000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:4",
+   "side": "no",
+   "usd": 4
+  },
+  {
+   "t": 72000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Kansas City starts at the twenty-five with two timeouts in hand.",
+   "clock": "Q4 2:58"
+  },
+  {
+   "t": 72000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 72000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.96,
+   "no": 0.04
+  },
+  {
+   "t": 72000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 74000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.69,
+   "no": 0.31
+  },
+  {
+   "t": 74000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.31,
+   "no": 0.69
+  },
+  {
+   "t": 74000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.68,
+   "no": null
+  },
+  {
+   "t": 74000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.31,
+   "no": null
+  },
+  {
+   "t": 74000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.7,
+   "no": 0.3
+  },
+  {
+   "t": 74000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.3,
+   "no": 0.7
+  },
+  {
+   "t": 74000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.22,
+   "no": null
+  },
+  {
+   "t": 74000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.57,
+   "no": 0.43
+  },
+  {
+   "t": 74000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.53,
+   "no": null
+  },
+  {
+   "t": 76000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 76000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.96,
+   "no": 0.04
+  },
+  {
+   "t": 76000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.04,
+   "no": null
+  },
+  {
+   "t": 78000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.67,
+   "no": 0.33
+  },
+  {
+   "t": 78000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.32,
+   "no": 0.68
+  },
+  {
+   "t": 78000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.68,
+   "no": null
+  },
+  {
+   "t": 78000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.33,
+   "no": null
+  },
+  {
+   "t": 78000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.68,
+   "no": 0.32
+  },
+  {
+   "t": 78000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.3,
+   "no": 0.7
+  },
+  {
+   "t": 78000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.24,
+   "no": null
+  },
+  {
+   "t": 78000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.57,
+   "no": 0.43
+  },
+  {
+   "t": 78000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.54,
+   "no": null
+  },
+  {
+   "t": 80000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Caught along the sideline, out of bounds at midfield.",
+   "clock": "Q4 2:31"
+  },
+  {
+   "t": 80000,
+   "type": "score",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "score": {
+    "home": 24,
+    "away": 20,
+    "clock": "2:31",
+    "period": "Q4",
+    "possession": "away"
+   },
+   "status": "live"
+  },
+  {
+   "t": 80000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.67,
+   "no": 0.33
+  },
+  {
+   "t": 80000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.33,
+   "no": 0.67
+  },
+  {
+   "t": 80000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.67,
+   "no": null
+  },
+  {
+   "t": 80000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.33,
+   "no": null
+  },
+  {
+   "t": 80000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.68,
+   "no": 0.32
+  },
+  {
+   "t": 80000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.31,
+   "no": 0.69
+  },
+  {
+   "t": 80000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 80000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 80000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 82000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.24,
+   "no": null
+  },
+  {
+   "t": 82000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.56,
+   "no": 0.44
+  },
+  {
+   "t": 82000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.54,
+   "no": null
+  },
+  {
+   "t": 84000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.66,
+   "no": 0.34
+  },
+  {
+   "t": 84000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.34,
+   "no": 0.66
+  },
+  {
+   "t": 84000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.66,
+   "no": null
+  },
+  {
+   "t": 84000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.35,
+   "no": null
+  },
+  {
+   "t": 84000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.66,
+   "no": 0.34
+  },
+  {
+   "t": 84000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.32,
+   "no": 0.68
+  },
+  {
+   "t": 84000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 84000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 84000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 84000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:2",
+   "side": "yes",
+   "usd": 4
+  },
+  {
+   "t": 86000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.24,
+   "no": null
+  },
+  {
+   "t": 86000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.55,
+   "no": 0.45
+  },
+  {
+   "t": 86000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.54,
+   "no": null
+  },
+  {
+   "t": 86000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:3",
+   "side": "yes",
+   "usd": 3
+  },
+  {
+   "t": 88000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.64,
+   "no": 0.36
+  },
+  {
+   "t": 88000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.35,
+   "no": 0.65
+  },
+  {
+   "t": 88000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.65,
+   "no": null
+  },
+  {
+   "t": 88000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.35,
+   "no": null
+  },
+  {
+   "t": 88000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.66,
+   "no": 0.34
+  },
+  {
+   "t": 88000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.33,
+   "no": 0.67
+  },
+  {
+   "t": 88000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 88000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 88000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 90000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "A win today all but puts Buffalo in the playoffs, and they can feel it.",
+   "clock": "Q4 2:04"
+  },
+  {
+   "t": 90000,
+   "type": "lock",
+   "marketId": "mentioned:1796590000001:3",
+   "snippet": "A win today all but puts Buffalo in the playoffs, and they can feel it.",
+   "clock": "Q4 2:04"
+  },
+  {
+   "t": 90000,
+   "type": "score",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "score": {
+    "home": 24,
+    "away": 20,
+    "clock": "2:00",
+    "period": "Q4",
+    "possession": "away"
+   },
+   "status": "live"
+  },
+  {
+   "t": 90000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.25,
+   "no": null
+  },
+  {
+   "t": 90000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.55,
+   "no": 0.45
+  },
+  {
+   "t": 90000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.53,
+   "no": null
+  },
+  {
+   "t": 92000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.64,
+   "no": 0.36
+  },
+  {
+   "t": 92000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.37,
+   "no": 0.63
+  },
+  {
+   "t": 92000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.64,
+   "no": null
+  },
+  {
+   "t": 92000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.36,
+   "no": null
+  },
+  {
+   "t": 92000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.64,
+   "no": 0.36
+  },
+  {
+   "t": 92000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.35,
+   "no": 0.65
+  },
+  {
+   "t": 92000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 92000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 92000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 94000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.25,
+   "no": null
+  },
+  {
+   "t": 94000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.53,
+   "no": 0.47
+  },
+  {
+   "t": 94000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.54,
+   "no": null
+  },
+  {
+   "t": 95000,
+   "type": "resolve",
+   "marketId": "mentioned:1796590000001:3",
+   "outcome": true
+  },
+  {
+   "t": 95000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:1",
+   "side": "no",
+   "usd": 5
+  },
+  {
+   "t": 96000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.62,
+   "no": 0.38
+  },
+  {
+   "t": 96000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.38,
+   "no": 0.62
+  },
+  {
+   "t": 96000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.62,
+   "no": null
+  },
+  {
+   "t": 96000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.38,
+   "no": null
+  },
+  {
+   "t": 96000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.63,
+   "no": 0.37
+  },
+  {
+   "t": 96000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.36,
+   "no": 0.64
+  },
+  {
+   "t": 96000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 96000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 96000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 98000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.26,
+   "no": null
+  },
+  {
+   "t": 98000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.52,
+   "no": 0.48
+  },
+  {
+   "t": 98000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.54,
+   "no": null
+  },
+  {
+   "t": 99000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:5",
+   "side": "no",
+   "usd": 4
+  },
+  {
+   "t": 100000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.61,
+   "no": 0.39
+  },
+  {
+   "t": 100000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.39,
+   "no": 0.61
+  },
+  {
+   "t": 100000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.61,
+   "no": null
+  },
+  {
+   "t": 100000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.39,
+   "no": null
+  },
+  {
+   "t": 100000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.62,
+   "no": 0.38
+  },
+  {
+   "t": 100000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.38,
+   "no": 0.62
+  },
+  {
+   "t": 100000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 100000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 100000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 102000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Screen pass, he has blockers, and he is brought down at the thirty.",
+   "clock": "Q4 1:41"
+  },
+  {
+   "t": 102000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.27,
+   "no": null
+  },
+  {
+   "t": 102000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.51,
+   "no": 0.49
+  },
+  {
+   "t": 102000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.54,
+   "no": null
+  },
+  {
+   "t": 104000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.59,
+   "no": 0.41
+  },
+  {
+   "t": 104000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.41,
+   "no": 0.59
+  },
+  {
+   "t": 104000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.6,
+   "no": null
+  },
+  {
+   "t": 104000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.4,
+   "no": null
+  },
+  {
+   "t": 104000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.61,
+   "no": 0.39
+  },
+  {
+   "t": 104000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.38,
+   "no": 0.62
+  },
+  {
+   "t": 104000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 104000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 104000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 106000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.27,
+   "no": null
+  },
+  {
+   "t": 106000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.51,
+   "no": 0.49
+  },
+  {
+   "t": 106000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.54,
+   "no": null
+  },
+  {
+   "t": 108000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.58,
+   "no": 0.42
+  },
+  {
+   "t": 108000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.41,
+   "no": 0.59
+  },
+  {
+   "t": 108000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.58,
+   "no": null
+  },
+  {
+   "t": 108000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.42,
+   "no": null
+  },
+  {
+   "t": 108000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.6,
+   "no": 0.4
+  },
+  {
+   "t": 108000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.4,
+   "no": 0.6
+  },
+  {
+   "t": 108000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 108000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 108000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 110000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Third and four. They have to have this one.",
+   "clock": "Q4 1:20"
+  },
+  {
+   "t": 110000,
+   "type": "score",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "score": {
+    "home": 24,
+    "away": 20,
+    "clock": "1:20",
+    "period": "Q4",
+    "possession": "away"
+   },
+   "status": "live"
+  },
+  {
+   "t": 110000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.58,
+   "no": 0.42
+  },
+  {
+   "t": 110000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.42,
+   "no": 0.58
+  },
+  {
+   "t": 110000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.58,
+   "no": null
+  },
+  {
+   "t": 110000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.42,
+   "no": null
+  },
+  {
+   "t": 110000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.59,
+   "no": 0.41
+  },
+  {
+   "t": 110000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.4,
+   "no": 0.6
+  },
+  {
+   "t": 110000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.28,
+   "no": null
+  },
+  {
+   "t": 110000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.5,
+   "no": 0.5
+  },
+  {
+   "t": 110000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.54,
+   "no": null
+  },
+  {
+   "t": 111000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:1",
+   "side": "yes",
+   "usd": 4
+  },
+  {
+   "t": 112000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 112000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 112000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.02,
+   "no": null
+  },
+  {
+   "t": 112000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:4",
+   "side": "no",
+   "usd": 9
+  },
+  {
+   "t": 114000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.57,
+   "no": 0.43
+  },
+  {
+   "t": 114000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.43,
+   "no": 0.57
+  },
+  {
+   "t": 114000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.57,
+   "no": null
+  },
+  {
+   "t": 114000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.43,
+   "no": null
+  },
+  {
+   "t": 114000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.58,
+   "no": 0.42
+  },
+  {
+   "t": 114000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.41,
+   "no": 0.59
+  },
+  {
+   "t": 114000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.12,
+   "no": null
+  },
+  {
+   "t": 114000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.79,
+   "no": 0.21
+  },
+  {
+   "t": 114000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.78,
+   "no": null
+  },
+  {
+   "t": 115000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.57,
+   "no": 0.43
+  },
+  {
+   "t": 115000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.43,
+   "no": 0.57
+  },
+  {
+   "t": 115000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.58,
+   "no": null
+  },
+  {
+   "t": 115000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.42,
+   "no": null
+  },
+  {
+   "t": 115000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.57,
+   "no": 0.43
+  },
+  {
+   "t": 115000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.42,
+   "no": 0.58
+  },
+  {
+   "t": 116000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Hit from behind, the ball is out, that is a fumble and Buffalo has it!",
+   "clock": "Q4 1:12"
+  },
+  {
+   "t": 116000,
+   "type": "lock",
+   "marketId": "mentioned:1796590000001:1",
+   "snippet": "Hit from behind, the ball is out, that is a fumble and Buffalo has it!",
+   "clock": "Q4 1:12"
+  },
+  {
+   "t": 116000,
+   "type": "score",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "score": {
+    "home": 24,
+    "away": 20,
+    "clock": "1:12",
+    "period": "Q4",
+    "possession": "home"
+   },
+   "status": "live"
+  },
+  {
+   "t": 116000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.95,
+   "no": 0.05
+  },
+  {
+   "t": 116000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.05,
+   "no": 0.95
+  },
+  {
+   "t": 116000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.95,
+   "no": null
+  },
+  {
+   "t": 116000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.05,
+   "no": null
+  },
+  {
+   "t": 116000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.95,
+   "no": 0.05
+  },
+  {
+   "t": 116000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.03,
+   "no": 0.97
+  },
+  {
+   "t": 116000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 116000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.94,
+   "no": 0.06
+  },
+  {
+   "t": 116000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 116000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.9,
+   "no": null
+  },
+  {
+   "t": 116000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 116000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.02,
+   "no": null
+  },
+  {
+   "t": 118000,
+   "type": "flow",
+   "marketId": "mentioned:1796590000001:2",
+   "side": "no",
+   "usd": 12
+  },
+  {
+   "t": 120000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.96,
+   "no": 0.04
+  },
+  {
+   "t": 120000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.04,
+   "no": 0.96
+  },
+  {
+   "t": 120000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.96,
+   "no": null
+  },
+  {
+   "t": 120000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.05,
+   "no": null
+  },
+  {
+   "t": 120000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.96,
+   "no": 0.04
+  },
+  {
+   "t": 120000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.03,
+   "no": 0.97
+  },
+  {
+   "t": 120000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 120000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.93,
+   "no": 0.07
+  },
+  {
+   "t": 120000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 120000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.91,
+   "no": null
+  },
+  {
+   "t": 120000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 120000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.02,
+   "no": null
+  },
+  {
+   "t": 121000,
+   "type": "resolve",
+   "marketId": "mentioned:1796590000001:1",
+   "outcome": true
+  },
+  {
+   "t": 124000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.96,
+   "no": 0.04
+  },
+  {
+   "t": 124000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.04,
+   "no": 0.96
+  },
+  {
+   "t": 124000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.97,
+   "no": null
+  },
+  {
+   "t": 124000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.04,
+   "no": null
+  },
+  {
+   "t": 124000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 124000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.03,
+   "no": 0.97
+  },
+  {
+   "t": 124000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 124000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.94,
+   "no": 0.06
+  },
+  {
+   "t": 124000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 124000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.91,
+   "no": null
+  },
+  {
+   "t": 124000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 124000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.02,
+   "no": null
+  },
+  {
+   "t": 128000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Kansas City uses its last timeout. One first down ends this.",
+   "clock": "Q4 0:58"
+  },
+  {
+   "t": 128000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.96,
+   "no": 0.04
+  },
+  {
+   "t": 128000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.04,
+   "no": 0.96
+  },
+  {
+   "t": 128000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.97,
+   "no": null
+  },
+  {
+   "t": 128000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 128000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 128000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.02,
+   "no": 0.98
+  },
+  {
+   "t": 128000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 128000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.95,
+   "no": 0.05
+  },
+  {
+   "t": 128000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 128000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.93,
+   "no": null
+  },
+  {
+   "t": 128000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 128000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.02,
+   "no": null
+  },
+  {
+   "t": 130000,
+   "type": "score",
+   "gameId": "nfl-2026-12-06-lv-ind",
+   "score": {
+    "home": 24,
+    "away": 13,
+    "clock": "0:00",
+    "period": "Final"
+   },
+   "status": "final"
+  },
+  {
+   "t": 132000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 132000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.02,
+   "no": 0.98
+  },
+  {
+   "t": 132000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.97,
+   "no": null
+  },
+  {
+   "t": 132000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 132000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 132000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.02,
+   "no": 0.98
+  },
+  {
+   "t": 132000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.03,
+   "no": null
+  },
+  {
+   "t": 132000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.96,
+   "no": 0.04
+  },
+  {
+   "t": 132000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 132000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.93,
+   "no": null
+  },
+  {
+   "t": 132000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 132000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.02,
+   "no": null
+  },
+  {
+   "t": 134000,
+   "type": "resolve",
+   "marketId": "world:DEMO2-GAME-IND",
+   "outcome": true
+  },
+  {
+   "t": 134000,
+   "type": "resolve",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "outcome": false
+  },
+  {
+   "t": 136000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 136000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.02,
+   "no": 0.98
+  },
+  {
+   "t": 136000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.98,
+   "no": null
+  },
+  {
+   "t": 136000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.02,
+   "no": null
+  },
+  {
+   "t": 136000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 136000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.01,
+   "no": 0.99
+  },
+  {
+   "t": 136000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.02,
+   "no": null
+  },
+  {
+   "t": 136000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.96,
+   "no": 0.04
+  },
+  {
+   "t": 136000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 136000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.94,
+   "no": null
+  },
+  {
+   "t": 136000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 136000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.01,
+   "no": null
+  },
+  {
+   "t": 138000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "Around the edge, past the marker, and he has the sense to go down in bounds.",
+   "clock": "Q4 0:40"
+  },
+  {
+   "t": 138000,
+   "type": "score",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "score": {
+    "home": 24,
+    "away": 20,
+    "clock": "0:40",
+    "period": "Q4",
+    "possession": "home"
+   },
+   "status": "live"
+  },
+  {
+   "t": 138000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 138000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.02,
+   "no": 0.98
+  },
+  {
+   "t": 138000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.98,
+   "no": null
+  },
+  {
+   "t": 138000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.01,
+   "no": null
+  },
+  {
+   "t": 138000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 138000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.01,
+   "no": 0.99
+  },
+  {
+   "t": 140000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.02,
+   "no": null
+  },
+  {
+   "t": 140000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 140000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 140000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.95,
+   "no": null
+  },
+  {
+   "t": 140000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 140000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.01,
+   "no": null
+  },
+  {
+   "t": 142000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 142000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.02,
+   "no": 0.98
+  },
+  {
+   "t": 142000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.98,
+   "no": null
+  },
+  {
+   "t": 142000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.02,
+   "no": null
+  },
+  {
+   "t": 142000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 142000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.01,
+   "no": 0.99
+  },
+  {
+   "t": 144000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.01,
+   "no": null
+  },
+  {
+   "t": 144000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.97,
+   "no": 0.03
+  },
+  {
+   "t": 144000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 144000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.97,
+   "no": null
+  },
+  {
+   "t": 144000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 144000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.01,
+   "no": null
+  },
+  {
+   "t": 146000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 146000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.01,
+   "no": 0.99
+  },
+  {
+   "t": 146000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.99,
+   "no": null
+  },
+  {
+   "t": 146000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.02,
+   "no": null
+  },
+  {
+   "t": 146000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 146000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.01,
+   "no": 0.99
+  },
+  {
+   "t": 148000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.01,
+   "no": null
+  },
+  {
+   "t": 148000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 148000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 148000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.97,
+   "no": null
+  },
+  {
+   "t": 148000,
+   "type": "price",
+   "marketId": "world:DEMO2-GAME-IND",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 148000,
+   "type": "price",
+   "marketId": "polymarket:DEMO2-ML-LV",
+   "yes": 0.01,
+   "no": null
+  },
+  {
+   "t": 150000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "They will let it run out. What a fourth quarter from Buffalo.",
+   "clock": "Q4 0:12"
+  },
+  {
+   "t": 150000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 150000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.01,
+   "no": 0.99
+  },
+  {
+   "t": 150000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.99,
+   "no": null
+  },
+  {
+   "t": 150000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.01,
+   "no": null
+  },
+  {
+   "t": 150000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 150000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.01,
+   "no": 0.99
+  },
+  {
+   "t": 152000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.01,
+   "no": null
+  },
+  {
+   "t": 152000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.98,
+   "no": 0.02
+  },
+  {
+   "t": 152000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 152000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.97,
+   "no": null
+  },
+  {
+   "t": 154000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-BUF",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 154000,
+   "type": "price",
+   "marketId": "world:DEMO-GAME-KC",
+   "yes": 0.01,
+   "no": 0.99
+  },
+  {
+   "t": 154000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "yes": 0.99,
+   "no": null
+  },
+  {
+   "t": 154000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "yes": 0.02,
+   "no": null
+  },
+  {
+   "t": 154000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 154000,
+   "type": "price",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "yes": 0.01,
+   "no": 0.99
+  },
+  {
+   "t": 156000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-KC25",
+   "yes": 0.02,
+   "no": null
+  },
+  {
+   "t": 156000,
+   "type": "price",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 156000,
+   "type": "price",
+   "marketId": "world:DEMO-TOTAL-44",
+   "yes": 0.99,
+   "no": 0.01
+  },
+  {
+   "t": 156000,
+   "type": "price",
+   "marketId": "polymarket:DEMO-U475",
+   "yes": 0.99,
+   "no": null
+  },
+  {
+   "t": 158000,
+   "type": "score",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "score": {
+    "home": 24,
+    "away": 20,
+    "clock": "0:00",
+    "period": "Final"
+   },
+   "status": "final"
+  },
+  {
+   "t": 160000,
+   "type": "line",
+   "gameId": "nfl-2026-12-06-kc-buf",
+   "text": "And that is it. Bills twenty-four, Chiefs twenty.",
+   "clock": "Final"
+  },
+  {
+   "t": 164000,
+   "type": "resolve",
+   "marketId": "mentioned:1796590000001:2",
+   "outcome": false
+  },
+  {
+   "t": 164000,
+   "type": "resolve",
+   "marketId": "mentioned:1796590000001:4",
+   "outcome": false
+  },
+  {
+   "t": 164000,
+   "type": "resolve",
+   "marketId": "mentioned:1796590000001:5",
+   "outcome": false
+  },
+  {
+   "t": 164000,
+   "type": "resolve",
+   "marketId": "world:DEMO-GAME-BUF",
+   "outcome": true
+  },
+  {
+   "t": 164000,
+   "type": "resolve",
+   "marketId": "world:DEMO-GAME-KC",
+   "outcome": false
+  },
+  {
+   "t": 164000,
+   "type": "resolve",
+   "marketId": "world:DEMO-TOTAL-44",
+   "outcome": true
+  },
+  {
+   "t": 164000,
+   "type": "resolve",
+   "marketId": "world:DEMO-SPREAD-BUF3",
+   "outcome": true
+  },
+  {
+   "t": 164000,
+   "type": "resolve",
+   "marketId": "polymarket:DEMO-ML-BUF",
+   "outcome": true
+  },
+  {
+   "t": 164000,
+   "type": "resolve",
+   "marketId": "polymarket:DEMO-ML-KC",
+   "outcome": false
+  },
+  {
+   "t": 164000,
+   "type": "resolve",
+   "marketId": "polymarket:DEMO-U475",
+   "outcome": true
+  },
+  {
+   "t": 164000,
+   "type": "resolve",
+   "marketId": "polymarket:DEMO-KC25",
+   "outcome": false
+  },
+  {
+   "t": 164000,
+   "type": "resolve",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-BUF",
+   "outcome": true
+  },
+  {
+   "t": 164000,
+   "type": "resolve",
+   "marketId": "kalshi:KXNFLGAME-26DEC06KCBUF-KC",
+   "outcome": false
+  }
+ ]
+}

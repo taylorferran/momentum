@@ -1,0 +1,29 @@
+[toolchain]
+anchor_version = "0.31.1"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+gusdc = "84RWTE3Xw1a8LCrPwKzzbWAR4adJc6tKqw8uDRdFTRd5"
+feed = "Pui25hqNnTZ8sdGA6GBw11665xsv5YSo9nWowdRJvoq"
+swing = "H7VW6T8jsuyPAbmxYUwvZ1KAkCGCg5qtDehuCQ2AsSPT"
+perps = "CCPm6x1yEfSi3GWrwXVJr81K68BdXoE7yh2b3hpVBgwg"
+
+[programs.devnet]
+gusdc = "84RWTE3Xw1a8LCrPwKzzbWAR4adJc6tKqw8uDRdFTRd5"
+feed = "Pui25hqNnTZ8sdGA6GBw11665xsv5YSo9nWowdRJvoq"
+swing = "H7VW6T8jsuyPAbmxYUwvZ1KAkCGCg5qtDehuCQ2AsSPT"
+perps = "CCPm6x1yEfSi3GWrwXVJr81K68BdXoE7yh2b3hpVBgwg"
+
+[registry]
+url = "https://api.apr.dev"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"
+
+# Tests run in-process with LiteSVM (no validator): `anchor build && cargo test`.
+[scripts]
+test = "cargo test"

@@ -1,0 +1,18 @@
+[package]
+name = "tests-int"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.84"
+publish = false
+description = "LiteSVM integration tests: run scripts/build-test-programs.sh first, then `cargo test -p tests-int`"
+
+[dev-dependencies]
+anchor-lang = { workspace = true }
+anchor-spl = { workspace = true }
+litesvm = "0.6.1"
+solana-sdk = "2.2"
+book = { path = "../crates/book", package = "gameday-book" }
+gusdc = { path = "../programs/gusdc", features = ["no-entrypoint"] }
+feed = { path = "../programs/feed", features = ["no-entrypoint"] }
+swing = { path = "../programs/swing", features = ["no-entrypoint"] }
+perps = { path = "../programs/perps", features = ["no-entrypoint"] }

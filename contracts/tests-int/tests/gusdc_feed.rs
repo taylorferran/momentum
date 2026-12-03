@@ -1,0 +1,112 @@
+mod common;
+
+use common::*;
+use solana_sdk::signature::{Keypair, Signer};
+
+fn faucet_ix(env: &Env, user: &Keypair, to: solana_sdk::pubkey::Pubkey) -> solana_sdk::instruction::Instruction {
+    ix(
+        gusdc::ID,
+        gusdc::accounts::Faucet {
+            user: user.pubkey(),
+            config: pda(&[b"config"], &gusdc::ID),
+            mint: env.mint,
+            to,
+            claim: pda(&[b"claim", user.pubkey().as_ref()], &gusdc::ID),
+            token_program: anchor_spl::token::ID,
+            system_program: solana_sdk::system_program::ID,
+        },
+        gusdc::instruction::Faucet {},
+    )
+}
+
+#[test]
+fn gusdc_admin_mints_anything_and_faucet_is_daily() {
+    let mut env = Env::new();
+    let whale = env.user(0);
+    let ata = env.ata(&whale.pubkey());
+    env.mint_to(&ata, 50_000_000 * USDC);
+    assert_eq!(env.balance(&ata), 50_000_000 * USDC);
+
+    // Only the admin mints.
+    let i = ix(
+        gusdc::ID,
+        gusdc::accounts::AdminMint {
+            admin: whale.pubkey(),
+            config: pda(&[b"config"], &gusdc::ID),
+            mint: env.mint,
+            to: ata,
+            token_program: anchor_spl::token::ID,
+        },
+        gusdc::instruction::MintTo { amount: 1 },
+    );
+    env.fail(&[i], &[&whale]);
+
+    // Faucet: 100 a day.
+    let fan = env.user(0);
+    let fan_ata = env.ata(&fan.pubkey());
+    let i = faucet_ix(&env, &fan, fan_ata);
+    env.ok(&[i.clone()], &[&fan]);
+    assert_eq!(env.balance(&fan_ata), 100 * USDC);
+    let logs = env.fail(&[i.clone()], &[&fan]);
+    assert!(logs.contains("AlreadyClaimedToday"), "{logs}");
+    env.set_time(T0 + 86_400);
+    env.ok(&[i], &[&fan]);
+    assert_eq!(env.balance(&fan_ata), 200 * USDC);
+}
+
+#[test]
+fn feed_publish_play_finalize() {
+    let mut env = Env::new();
+    let f = env.feed_state();
+    assert_eq!((f.price_ppm, f.status, f.seq, f.game_id_str()), (500_000, feed::STATUS_LIVE, 1, GAME.to_string()));
+
+    // Time only moves forward, and not more than 5 s ahead.
+    let o = env.oracle.insecure_clone();
+    let i = env.publish_ix(510_000, T0);
+    assert!(env.fail(&[i], &[&o]).contains("BadTimestamp"));
+    let i = env.publish_ix(510_000, T0 + 6);
+    assert!(env.fail(&[i], &[&o]).contains("BadTimestamp"));
+
+    // Two venues at least.
+    let mut i = env.publish_ix(510_000, T0 + 1);
+    i.data = anchor_lang::InstructionData::data(&feed::instruction::Publish { price: 1, twap: 1, spread: 0, venues: 0b010, ts: T0 + 1 });
+    assert!(env.fail(&[i], &[&o]).contains("TooFewVenues"));
+
+    // Only the oracle publishes.
+    let stranger = env.user(0);
+    let mut i = env.publish_ix(510_000, T0 + 1);
+    i.accounts[0].pubkey = stranger.pubkey();
+    env.fail(&[i], &[&stranger]);
+
+    // A home score halts the Feed; the score only goes up on the side that scored.
+    env.play(feed::PLAY_HOME_SCORED, 7, 0, 1, T0 + 2);
+    let f = env.feed_state();
+    assert_eq!((f.status, f.play_seq, f.score_home, f.last_play), (feed::STATUS_HALTED, 1, 7, 1));
+    let i = anchor_lang::InstructionData::data(&feed::instruction::Play { kind: 2, score_home: 8, score_away: 3, period: 1, ts: T0 + 3 });
+    let mut bad = env.publish_ix(0, 0);
+    bad.data = i;
+    assert!(env.fail(&[bad], &[&o]).contains("BadScore"));
+
+    // Publishing resumes Live.
+    env.set_time(T0 + 10);
+    env.publish(700_000, T0 + 10);
+    assert_eq!(env.feed_state().status, feed::STATUS_LIVE);
+
+    // The history ring wraps and stays oldest-first.
+    for k in 0..70 {
+        env.set_time(T0 + 20 + k * 3);
+        env.publish(700_000 + k as u32, T0 + 20 + k * 3);
+    }
+    let f = env.feed_state();
+    let s: Vec<_> = f.samples().collect();
+    assert_eq!(s.len(), feed::HISTORY);
+    assert!(s.windows(2).all(|w| w[0].publish_ts < w[1].publish_ts));
+    assert_eq!(s.last().unwrap().price_ppm, 700_069);
+
+    // Final can't be undone.
+    env.finalize(1_000_000);
+    assert_eq!(env.feed_state().status, feed::STATUS_FINAL);
+    env.set_time(T0 + 1_000);
+    let i = env.publish_ix(500_000, T0 + 1_000);
+    assert!(env.fail(&[i], &[&o]).contains("Final"));
+}

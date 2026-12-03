@@ -1,0 +1,850 @@
+{
+  "address": "Pui25hqNnTZ8sdGA6GBw11665xsv5YSo9nWowdRJvoq",
+  "metadata": {
+    "name": "feed",
+    "version": "0.1.0",
+    "spec": "0.1.0"
+  },
+  "instructions": [
+    {
+      "name": "create_feed",
+      "discriminator": [
+        173,
+        86,
+        95,
+        94,
+        13,
+        193,
+        67,
+        180
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "game_hash",
+          "type": {
+            "array": [
+              "u8",
+              16
+            ]
+          }
+        },
+        {
+          "name": "outcome",
+          "type": "u8"
+        },
+        {
+          "name": "game_id",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "finalize",
+      "docs": [
+        "The game is over: 0 or 100%. Can't be undone."
+      ],
+      "discriminator": [
+        171,
+        61,
+        218,
+        56,
+        127,
+        115,
+        12,
+        217
+      ],
+      "accounts": [
+        {
+          "name": "oracle",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "final_ppm",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "halt",
+      "discriminator": [
+        24,
+        156,
+        8,
+        121,
+        65,
+        3,
+        5,
+        82
+      ],
+      "accounts": [
+        {
+          "name": "oracle",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "ts",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "init_config",
+      "discriminator": [
+        23,
+        235,
+        115,
+        232,
+        168,
+        96,
+        1,
+        231
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "oracle",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "play",
+      "docs": [
+        "A scoring play or a period change from the scoreboard. Halts the Feed (the goal guard)",
+        "until the next `publish`."
+      ],
+      "discriminator": [
+        213,
+        157,
+        193,
+        142,
+        228,
+        56,
+        248,
+        150
+      ],
+      "accounts": [
+        {
+          "name": "oracle",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "kind",
+          "type": "u8"
+        },
+        {
+          "name": "score_home",
+          "type": "u16"
+        },
+        {
+          "name": "score_away",
+          "type": "u16"
+        },
+        {
+          "name": "period",
+          "type": "u8"
+        },
+        {
+          "name": "ts",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "publish",
+      "discriminator": [
+        129,
+        177,
+        182,
+        160,
+        184,
+        224,
+        219,
+        5
+      ],
+      "accounts": [
+        {
+          "name": "oracle",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "price",
+          "type": "u32"
+        },
+        {
+          "name": "twap",
+          "type": "u32"
+        },
+        {
+          "name": "spread",
+          "type": "u32"
+        },
+        {
+          "name": "venues",
+          "type": "u8"
+        },
+        {
+          "name": "ts",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "set_oracle",
+      "discriminator": [
+        186,
+        128,
+        81,
+        104,
+        74,
+        79,
+        18,
+        224
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "oracle",
+          "type": "pubkey"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Config",
+      "discriminator": [
+        155,
+        12,
+        170,
+        224,
+        30,
+        250,
+        204,
+        130
+      ]
+    },
+    {
+      "name": "Feed",
+      "discriminator": [
+        69,
+        191,
+        16,
+        227,
+        132,
+        187,
+        84,
+        227
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "FeedCreated",
+      "discriminator": [
+        48,
+        114,
+        86,
+        253,
+        113,
+        66,
+        250,
+        98
+      ]
+    },
+    {
+      "name": "Finalized",
+      "discriminator": [
+        4,
+        77,
+        242,
+        80,
+        20,
+        152,
+        247,
+        252
+      ]
+    },
+    {
+      "name": "Halted",
+      "discriminator": [
+        55,
+        185,
+        116,
+        47,
+        100,
+        146,
+        189,
+        54
+      ]
+    },
+    {
+      "name": "PlayRecorded",
+      "discriminator": [
+        251,
+        67,
+        21,
+        252,
+        30,
+        133,
+        182,
+        10
+      ]
+    },
+    {
+      "name": "Published",
+      "discriminator": [
+        209,
+        213,
+        222,
+        168,
+        97,
+        205,
+        86,
+        206
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "BadOutcome",
+      "msg": "Outcome must be 0 (home), 1 (away) or 2 (draw)"
+    },
+    {
+      "code": 6001,
+      "name": "GameIdTooLong",
+      "msg": "Game id is longer than 40 bytes"
+    },
+    {
+      "code": 6002,
+      "name": "BadGameHash",
+      "msg": "game_hash is not sha256(game_id)[..16]"
+    },
+    {
+      "code": 6003,
+      "name": "Final",
+      "msg": "The Feed is Final"
+    },
+    {
+      "code": 6004,
+      "name": "BadPrice",
+      "msg": "Price out of range"
+    },
+    {
+      "code": 6005,
+      "name": "BadTimestamp",
+      "msg": "Timestamp must move forward and not be more than 5s ahead"
+    },
+    {
+      "code": 6006,
+      "name": "TooFewVenues",
+      "msg": "At least two venues are required"
+    },
+    {
+      "code": 6007,
+      "name": "BadPlay",
+      "msg": "Unknown play kind"
+    },
+    {
+      "code": 6008,
+      "name": "BadScore",
+      "msg": "The score may only go up, on the side that scored"
+    }
+  ],
+  "types": [
+    {
+      "name": "Config",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "oracle",
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Feed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "game_id",
+            "type": {
+              "array": [
+                "u8",
+                40
+              ]
+            }
+          },
+          {
+            "name": "game_hash",
+            "type": {
+              "array": [
+                "u8",
+                16
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "docs": [
+              "0 home, 1 away, 2 draw."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "price_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "twap_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "spread_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "venues",
+            "docs": [
+              "1 World, 2 Polymarket, 4 Kalshi."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "publish_ts",
+            "type": "i64"
+          },
+          {
+            "name": "seq",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "final_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "score_home",
+            "type": "u16"
+          },
+          {
+            "name": "score_away",
+            "type": "u16"
+          },
+          {
+            "name": "period",
+            "type": "u8"
+          },
+          {
+            "name": "play_seq",
+            "type": "u32"
+          },
+          {
+            "name": "last_play",
+            "type": "u8"
+          },
+          {
+            "name": "history",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "Sample"
+                  }
+                },
+                64
+              ]
+            }
+          },
+          {
+            "name": "history_head",
+            "docs": [
+              "Next slot to write in `history`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "history_len",
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FeedCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "game_hash",
+            "type": {
+              "array": [
+                "u8",
+                16
+              ]
+            }
+          },
+          {
+            "name": "outcome",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Finalized",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "final_ppm",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Halted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PlayRecorded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "play_seq",
+            "type": "u32"
+          },
+          {
+            "name": "kind",
+            "type": "u8"
+          },
+          {
+            "name": "score_home",
+            "type": "u16"
+          },
+          {
+            "name": "score_away",
+            "type": "u16"
+          },
+          {
+            "name": "period",
+            "type": "u8"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Published",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "seq",
+            "type": "u64"
+          },
+          {
+            "name": "price",
+            "type": "u32"
+          },
+          {
+            "name": "twap",
+            "type": "u32"
+          },
+          {
+            "name": "spread",
+            "type": "u32"
+          },
+          {
+            "name": "venues",
+            "type": "u8"
+          },
+          {
+            "name": "ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Sample",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "publish_ts",
+            "type": "i64"
+          },
+          {
+            "name": "price_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "twap_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "play_seq",
+            "type": "u32"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          }
+        ]
+      }
+    }
+  ]
+}

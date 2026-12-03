@@ -1,0 +1,784 @@
+# Gameday contracts: spec
+
+Three Solana programs on **devnet**, with a test USDC mint and prices from real games on mainnet venues:
+
+- **Feed** publishes a game's live win chance: the median of World, Polymarket and Kalshi.
+- **Swing** runs 5-minute "win chance Up or Down" markets that work the way Polymarket's 5- and 15-minute crypto Up/Down markets do.
+- **Perps** is an order-book perpetuals exchange that works the way Phoenix Perpetuals does, with a game's win chance as the underlying.
+
+Swing and Perps share one on-chain order book (the `book` crate).
+
+Status: built and tested in [`contracts/`](../contracts/README.md) and deployed to devnet (addresses in [`contracts/deployments.md`](../contracts/deployments.md)), not yet initialised. The README lists where the code differs from this spec. The hackathon closes 2026-12-08 21:00 UTC. Where Polymarket's or Phoenix's own docs don't give a number or a rule, this spec says so and states the value chosen here.
+
+## 1. The product, and why it isn't a copy
+
+### The pitch
+
+**"Lock in, cash out or double down on any bet you hold, mid-game, in one tap. With leverage that understands the game."**
+
+Gameday already shows every position a wallet holds on World and Polymarket, and on Kalshi or Mentioned where it can see them, next to the live game. The contracts turn that view into something you can act on:
+
+| On each game | What it does | Built on |
+|---|---|---|
+| **Lock profit** | Hedges your whole position on a result, across venues, so you get the same amount whoever wins (§7) | Perps |
+| **Cover the next 5 minutes** | Short-term protection through a penalty, a red zone or a VAR check | Swing |
+| **Double down** | More exposure on the same view, with leverage | Perps |
+| **Trade the next goal** | Orders that fire on game events, not on prices (§6.6) | Perps |
+
+### What makes it different
+
+1. **It sits on top of the bets you already have.** Competitors are places you go to bet. Gameday manages bets placed elsewhere: it reads them, works out your total exposure per result, and hedges or adds to it on its own exchange. It never needs access to the other venue; it only has to see the position (§7).
+2. **Its perps settle at full time, at 0 or $1, like the bets they hedge.** That is what makes a hedge exact at the end of the game. A perp that never expires can't do this.
+3. **Orders that fire on goals.** "Close my long if Chiefs score" is an order the program executes when the Feed reports the score change (§6.6). Elsewhere a trader has to guess the price a goal will hit and hope a stop fills inside the jump.
+4. **A ticket that shows what each team scoring does to you,** not just a liquidation price (§8).
+5. **No liquidation from one venue's spike.** The mark is a median of three, its index is a median of three venues, and nobody is liquidated while the Feed is halted after a goal (§6.8).
+6. **Commentary as something to trade.** Swing word windows on Mentioned's live transcript (§5): no competitor has this.
+
+### Who else is near this
+
+| Product | What it is | How Gameday differs |
+|---|---|---|
+| Levr Bet | Leveraged sports betting, up to 5x, an LP vault takes the other side, live odds feed | Order book, not a vault. Hedges bets held elsewhere. Event-triggered orders. Three-venue price |
+| Perp.com | Perps on Polymarket outcomes, 1x to 5x, own order book, no expiry, closed beta | Three venues, not one. Settles at full time, so it hedges exactly. Event triggers. Open on devnet |
+| Mash.fun (Solana) | Long or short team stat indices (goals, corners, clean sheets) | Win chance, not stat indices. Hedging |
+| Oddsline | Open-source testnet prototype with an LP vault against every perp | Order book, hedging, event triggers |
+| PancakeSwap Prediction, Polymarket and KuCoin 5-minute crypto markets | Up/Down on crypto prices | Same mechanic as Swing, new underlying: a game's win chance and its commentary |
+| Quantish Oracle, DeFi Rate, RedStone | Combined or single-venue prediction prices, for settlement or display | Gameday's Feed is a live in-game price that its own markets trade and settle on |
+
+The mechanics are proven elsewhere. What's new is the underlying (a game's live win chance and its commentary) and the job: managing positions across venues.
+
+### How it works
+
+No single venue's price is the true win chance, but the median of three venues is hard for one trader to move, and only Gameday computes it. Swing lets a fan trade whether that number will be higher or lower in five minutes. Perps lets them hold a leveraged long or short on it for the rest of the game, or hedge what they hold. Both run on a real order book, both settle from the same Feed, and the house supplies starting liquidity with a market-making bot that anyone can compete against.
+
+## 2. Shared conventions
+
+- **Framework:** Anchor workspace in `contracts/` with `programs/gusdc`, `programs/feed`, `programs/swing`, `programs/perps` and one shared Rust crate, `crates/book`.
+- **Units:**
+  - USDC uses 6 decimals.
+  - Prices and probabilities are `u32` parts per million (ppm): `1_000_000` is 100%, and is also $1 per contract or share.
+  - Sizes are `u64` in micro-units: `1_000_000` is one share or one contract.
+  - `value_usdc = size * price_ppm / 1_000_000`.
+- **Time:** unix seconds from `Clock`. Order expiry uses slots, as Phoenix does.
+- **Collateral:** one mint per deployment. On devnet that's gUSDC, from Gameday's own `gusdc` program: its admin (the keeper) mints any amount for house liquidity, and anyone can take 100 a day from its on-chain faucet.
+- **Rounding:** against the user. Payouts round down, fees round up. All arithmetic is checked.
+- **Events:** every state change emits an Anchor event, so history can be rebuilt from the chain.
+
+## 3. Feed program
+
+One account per (game, outcome), updated by a single oracle key held by the Gameday server.
+
+### `Feed` account (PDA `["feed", game_hash, outcome]`, where `game_hash = sha256(game_id)[..16]`)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `game_id` | [u8; 40] | e.g. `epl-2026-12-02-mun-new` |
+| `outcome` | u8 | 0 home, 1 away, 2 draw |
+| `price_ppm` | u32 | Median win chance right now |
+| `twap_ppm` | u32 | Average of the oracle's samples over the last 60 seconds |
+| `spread_ppm` | u32 | Highest venue minus lowest |
+| `venues` | u8 | Bitmask: 1 World, 2 Polymarket, 4 Kalshi |
+| `publish_ts` | i64 | When the server read the venues |
+| `seq` | u64 | Increases by one per update |
+| `status` | u8 | 0 Live, 1 Halted, 2 Final |
+| `final_ppm` | u32 | 0 or 1_000_000 once Final |
+| `score_home`, `score_away` | u16 | The score, from the scoreboard |
+| `period` | u8 | Quarter or half, 0 before the start. A half-time or quarter break raises it |
+| `play_seq` | u32 | Increases by one on every scoring play and every period change. Event-triggered orders watch it |
+| `last_play` | u8 | What the last `play_seq` step was: 1 home scored, 2 away scored, 3 period ended, 4 period started |
+| `history` | [Sample; 64] | Ring buffer of `(publish_ts, price_ppm, twap_ppm, status, play_seq)`, about 3 minutes at one update per 3 s |
+
+### Instructions
+
+| Instruction | Signer | Checks and effect |
+|---|---|---|
+| `init_config(oracle)`, `set_oracle(oracle)` | admin | |
+| `create_feed(game_id, outcome)` | admin | |
+| `publish(price, twap, spread, venues, ts)` | oracle | Not Final. Prices at most 1_000_000. `ts` later than the last update and no more than 5 s in the future. At least two venue bits set. Sets status Live, appends to `history` |
+| `play(kind, score_home, score_away, period, ts)` | oracle | Not Final. The score may only go up, and only on the side that scored. `play_seq += 1`. Sets status Halted (the goal guard, below) |
+| `halt(ts)` | oracle | Sets status Halted and appends a Halted sample |
+| `finalize(final_ppm)` | oracle | 0 or 1_000_000 only. Sets status Final. Can't be undone |
+
+### How the server computes a price
+
+- Every 3 s per watched game, read each venue's price for the outcome:
+  - Polymarket and Kalshi: the mid of best bid and best ask.
+  - World: its last trade, only if under 60 s old.
+- Drop any reading older than 20 s.
+- With two or more left, publish the median (with two, their mean). `twap` is the mean of this oracle's published medians over the last 60 s, as Polymarket's resolution uses a 60-second TWAP.
+- Halt when fewer than two venues remain or they are more than 8 cents apart.
+- **Goal guard:** on every scoring play from the scoreboard, send `play` (which halts the Feed) at once, before the venues have repriced. Resume publishing only when the venues have agreed within 8 cents for 10 seconds (three updates in a row). The price after a goal is therefore the price the venues settle on, not the first print from the quickest one.
+- Period changes (half-time, end of a quarter) are sent with `play` too, so orders can trigger on them, but they don't need the venues to settle first: publishing resumes on the next update.
+- Finalize once at least two venues and the scoreboard agree the game is over.
+
+**Trust:** the oracle is one server key. Every input is published on chain with the venues used, so it can be checked, but not trustlessly. The app says so.
+
+## 4. The `book` crate: one on-chain order book for both programs
+
+Both Swing and Perps match orders on chain with the same engine, so it's written and tested once.
+
+- **Book:** price-time priority, FIFO at each price, in a fixed-size slab inside a `Book` account. Each side holds up to 512 resting orders.
+- **Prices:** integer ticks. Swing uses ticks of 1 cent (1..99). Perps uses ticks of 0.1 cent (1..999).
+- **Sizes:** integer lots. One Swing lot is 1 share. One Perps lot is 0.01 contract.
+- **Matching:**
+  - An incoming buy fills against the lowest ask first, an incoming sell against the highest bid first.
+  - At the same price, the oldest order fills first.
+  - Fills happen at the resting order's price.
+- **Order kinds:**
+  - `Limit`: crosses what it can, then rests the remainder.
+  - `PostOnly`: never takes. Refused if it would cross.
+  - `ImmediateOrCancel`: takes what it can and cancels the rest, with an optional price cap.
+  - `FillOrKill`: an IOC that must fill at least a minimum size or does nothing.
+  - `Market`: an IOC with no price cap.
+- **Order options:**
+  - `last_valid_slot`: optional expiry. Expired orders are skipped and removed when touched.
+  - `match_limit`: caps how many resting orders one incoming order may consume, to bound compute.
+  - Self-trade behaviour: `Abort`, `CancelProvide` (the default) or `DecrementTake`, the same three as Phoenix.
+- **Limits:** at most 64 resting bids and 64 resting asks per trader per book, as on Phoenix.
+- **Result:** the engine returns a list of fills `(maker, taker, price, lots)`. Each program then settles the fills its own way (§5, §6). The engine itself never moves tokens.
+
+## 5. Swing program: 5-minute Up/Down markets, the Polymarket way
+
+### What a market is
+
+- **One market per window.** Each 5-minute window on a game is its own market, for example "Newcastle win chance, Up or Down, 21:45 to 21:50".
+- **Two tokens per market:** Up and Down, each an SPL token whose mint authority is the market's PDA. One Up plus one Down is always worth exactly $1.
+  - `split`: 1 gUSDC in, 1 Up and 1 Down out.
+  - `merge`: 1 Up and 1 Down in, 1 gUSDC out.
+  - So every share in existence is fully backed, and the program can never owe more than it holds.
+- **Price to beat:** the Feed's 60-second TWAP at the window's start.
+- **Final price:** the Feed's 60-second TWAP at the window's end.
+- **Resolution:** **Up if the final price is equal to or greater than the price to beat, Down if it is lower.** A tie resolves Up, exactly as Polymarket's rule does.
+- **Payout:** each winning token redeems for $1 and each losing token for $0. There's no redemption deadline.
+
+### Timing
+
+- Windows are back to back and don't overlap: 300-second windows aligned to the clock (21:45, 21:50, ...), for each game while it is live.
+- Each window's market is created well before it starts: the keeper creates every window for the next 60 minutes. That's a shorter lead than Polymarket's day ahead, because a game's length isn't known in advance.
+- Trading is open from creation until the window ends. Trading after the start is allowed: like on Polymarket, a share's price moves as the window plays out.
+- Several durations could run at once (5, 15 minutes). Version 1 ships 5 minutes only.
+
+### The order book
+
+There is one book per market, priced as the Up price in cents. A Down order is the same book seen the other way round:
+
+| A user wants to | Book side | Price on the book | Escrowed |
+|---|---|---|---|
+| Buy Up at p | bid | p | p gUSDC per share |
+| Sell Up at p | ask | p | 1 Up per share |
+| Buy Down at q | ask | 1 - q | q gUSDC per share |
+| Sell Down at q | bid | 1 - q | 1 Down per share |
+
+A bid matched with an ask settles one of four ways. These are the same three kinds of match that Polymarket's exchange uses (normal, mint and merge), with the normal match happening on either token:
+
+| Bid | Ask | Settlement |
+|---|---|---|
+| Buy Up | Sell Up | Up moves to the buyer, gUSDC to the seller |
+| Buy Up | Buy Down | **Mint:** the two escrows add to $1, which is split into 1 Up and 1 Down, one to each buyer |
+| Sell Down | Sell Up | **Merge:** 1 Up and 1 Down are merged into $1, which is paid out to the two sellers |
+| Sell Down | Buy Down | Down moves to the buyer, gUSDC to the seller |
+
+Fills are at the resting order's price, and a taker who escrowed more than the fill price gets the difference back in the same instruction.
+
+### Fees
+
+Polymarket's taker fee formula, at its rate for 5- and 15-minute crypto markets:
+
+```
+taker_fee = shares * fee_rate * p * (1 - p)     fee_rate = 0.05, p = fill price
+maker_fee = 0
+```
+
+- 100 shares at 50¢ pay $1.25.
+- The fee is paid in gUSDC by the taker and goes to the treasury.
+- Polymarket also gives makers a rebate of up to 15% of the taker fees their fills generate. That's out of scope for version 1, and the house market maker doesn't need it.
+
+### Accounts
+
+**`SwingConfig`** (PDA `["config"]`)
+
+| Field | Meaning |
+|---|---|
+| `admin`, `keeper` | The keeper creates markets |
+| `mint`, `treasury`, `feed_program` | |
+| `fee_rate_bps` | 500, which is 0.05 |
+| `window_s` | 300 |
+| `paused` | |
+
+**`SwingMarket`** (PDA `["market", feed, start_ts]`)
+
+| Field | Meaning |
+|---|---|
+| `feed`, `start_ts`, `end_ts` | |
+| `up_mint`, `down_mint` | Mint authority is this PDA |
+| `vault` | gUSDC backing every Up/Down pair, plus open-order escrow |
+| `up_escrow`, `down_escrow` | Tokens escrowed by resting sell orders |
+| `book` | The `Book` account |
+| `beat_ppm`, `final_ppm` | Price to beat and final price, with the `seq` each came from |
+| `status` | 0 Trading, 1 Resolved Up, 2 Resolved Down, 3 Resolved 50/50 |
+
+### Instructions
+
+| Instruction | Signer | Checks and effect |
+|---|---|---|
+| `create_market(start_ts)`, then `create_market_vaults()` in the same transaction | keeper | The Feed is Live, `start_ts` is aligned to the window and in the future. Creates the mints and book, then the vault and escrows |
+| `split(amount)`, `merge(amount)` | user | Market Trading |
+| `place_order(side, token, price, size, kind, options)` | user | Market Trading, `now < end_ts`. Moves the escrow in, runs the book, settles each fill as in the table above and charges the taker fee |
+| `cancel_order(id)`, `cancel_all()` | user | Returns the escrow |
+| `claim()` | maker | Pays out what fills credited to the maker's `SwingBalance` (makers are settled there, not in their wallets) |
+| `record_beat()` | anyone | After `start_ts`. Takes the first Live sample in the Feed's `history` with `publish_ts >= start_ts` and stores its TWAP as `beat_ppm` |
+| `resolve()` | anyone | After `end_ts`, with `beat_ppm` set. Takes the first Live sample at or after `end_ts` as `final_ppm`; if the Feed went Final first, uses `final_ppm` from the Feed. Sets Up or Down. Cancels resting orders lazily (each is returned on its owner's next instruction or a `cancel_all`) |
+| `resolve_invalid()` | anyone | If no Live sample exists within 60 s of `start_ts` or `end_ts`, the market resolves 50/50: Up and Down each redeem for 50¢. This mirrors how Polymarket settles a market that can't be decided |
+| `redeem(amount)` | holder | Market resolved. Burns tokens and pays $1, $0 or 50¢ each |
+
+### Market maker (off chain, the house's)
+
+The bot quotes both sides of every open window from the house wallet, using the same instructions as anyone else: fair value `Φ((x - beat) / (σ * sqrt(τ)))`, a cent or two either side, smaller near the end, pulled while the Feed is Halted. The full rules are in §8.4. Anyone can quote against it.
+
+### Word windows (Mentioned)
+
+The same market, asking a different question: **"Will 'VAR' be said in the next 5 minutes?"** It's built after price windows work.
+- `SwingMarket.kind = Word`, with `word_hash = sha256(word)` and the Mentioned market it comes from. Up is read as Yes, Down as No, and the tokens, book, fees and redemption are unchanged.
+- Resolution is by the oracle: `resolve_word(said, proof_hash)` once the window ends, where `said` comes from Mentioned's live feed (mention counts and lock times) and `proof_hash` is the hash of the transcript line that said it, so it can be checked against Mentioned's own resolution proof.
+- If the feed is down for the window, it resolves 50/50, as above.
+- Needs Mentioned switched back on (`SHOW_MENTIONED=true`) and its live-feed key.
+
+## 6. Perps program: the Phoenix way, on win chance
+
+These perps copy Phoenix's design: an on-chain order book with FIFO matching and market-maker "splines", trader accounts with cross and isolated margin, mark price as a median of three prices, hourly funding, risk tiers, and liquidation that escalates from the book to a backstop account and then to auto-deleveraging (ADL). The numbers and formulas are Phoenix's where its docs give them. Section 6.9 lists every change made because the underlying is a sports win chance.
+
+### 6.1 Markets and contracts
+
+- One market per Feed, for example "Newcastle to win".
+- A contract is worth the win chance in dollars: 1 contract at 62% is $0.62 of notional. `notional = |size| * mark`.
+- Prices tick at 0.1 cent. Sizes are in lots of 0.01 contract.
+
+### 6.2 Index price and mark price
+
+- **Index price** is the Feed's `price_ppm`, the three-venue median.
+- **Mark price** uses Phoenix's median-of-three. The third part takes the form Phoenix uses for real-world-asset perps, because no outside perp exists on a sports result to stand in for Phoenix's "other exchanges" price:
+
+```
+book_price = median(best_bid, best_ask, last_trade)
+basis_ema  = EMA over 375 slots of (book_mid - index)
+mark       = median(index, book_price, index + basis_ema)
+```
+
+- **Price bounds:** as on Phoenix's real-world-asset markets, the engine won't fill outside `index ± 1 / max_leverage`. At 5x that's ±20 cents. It also never fills outside 1 cent to 99 cents.
+
+### 6.3 Trader accounts
+
+These follow Phoenix's account model:
+- A trader account is a PDA `["trader", authority, portfolio_index, subaccount_index]`.
+- **Subaccount 0 is cross margin.** It holds up to 8 positions; Phoenix allows 128, but every position's market has to be passed in to check margin, so the cap here is lower.
+- **Subaccounts above 0 are isolated:** one position each, funded from the cross account. Once funded, its losses never draw on the cross account.
+- **`position_authority`** may trade but can't deposit or withdraw. By default it's the same key as `authority`.
+- **Collateral** is gUSDC only. Phoenix also takes SOL and cbBTC at an 80% value; that's out of scope here. PnL, funding and fees all settle in gUSDC.
+
+### 6.4 Margin
+
+Copied from Phoenix:
+
+```
+effective_collateral = deposits
+                     + positive_upnl * upnl_factor        (upnl_factor = 100%)
+                     + negative_upnl                       (in full)
+                     + unsettled_funding
+
+position_margin = notional / max_leverage(tier for |size|)
+initial_margin  = sum over markets of [ position_margin
+                                      + max(Δmargin if all bids fill, Δmargin if all asks fill) * limit_order_factor ]
+                                      (limit_order_factor = 100%, reduce-only orders add nothing)
+
+cancel_margin      = initial_margin * 0.73
+maintenance_margin = initial_margin * 0.50
+backstop_margin    = initial_margin * 0.20
+high_risk_margin   = initial_margin * 0.10
+```
+
+The four threshold ratios are the ones in Phoenix's worked example (801.5, 547.5, 219.0 and 109.5 against 1,095.0 of initial margin).
+
+**Leverage tiers** (chosen here; §6.9 explains why they are low):
+
+| Position size | Max leverage |
+|---|---|
+| Up to 10,000 contracts | 5x |
+| Up to 50,000 | 3x |
+| Above 50,000 | 2x |
+
+The tier is chosen from the whole position's size and applies to all of it, as on Phoenix.
+
+**Risk tiers**, from Phoenix, with what each allows:
+
+| Tier | When | Effect |
+|---|---|---|
+| 0 Safe | EC >= initial | Anything |
+| 1 At risk | cancel < EC < initial | Only orders that reduce risk |
+| 2 Cancellable | maintenance < EC <= cancel | Anyone may cancel this account's risk-increasing orders |
+| 3 Liquidatable | EC < maintenance | Liquidation through the book |
+| 4 Backstop | EC < backstop | Position moves to the backstop account |
+| 5 High risk | EC < high_risk | ADL allowed |
+
+EC is effective collateral.
+
+### 6.5 Funding
+
+Phoenix's formula, with its crypto parameters:
+
+```
+premium = (mark - index) / index        sampled every minute, averaged over the hour as P
+F (per 8 hours) = m * [ P + clamp(I - P, -R, R) ]      I = 0.01%, R = 0.05%, m = 1
+paid every hour: size * index * F / 8      longs pay shorts when mark > index
+```
+
+- **Cap:** Phoenix's docs don't publish the hourly cap. It is 0.5% per hour here.
+- **Pending funding:** kept through an accumulator, `(accumulator_now - accumulator_at_entry) * size`, so unsettled funding counts in account health, as on Phoenix.
+- **Rounding up a game:** games last about two hours, so funding also settles at the moment the market settles (§6.8).
+
+### 6.6 Order types
+
+Order types are those in `book` (§4): limit, post-only, IOC, FOK, market, reduce-only, slot expiry and self-trade prevention.
+
+**Take profit and stop loss:**
+- Reduce-only orders that trigger on the **mark price**:
+  - Long: take profit fires when mark >= TP; stop loss when mark <= SL.
+  - Short: take profit fires when mark <= TP; stop loss when mark >= SL.
+- Executed as IOC with a slippage limit: 0.25% for take profit and 10% for stop loss, Phoenix's defaults.
+- Anyone may trigger one once its condition holds, and the keeper does.
+- Turning a position into the other side cancels its TP and SL, as on Phoenix.
+
+**Event triggers (Gameday's own, not on Phoenix):** a conditional order can also fire on something that happens in the game rather than on a price.
+
+| Trigger | Fires when the Feed shows |
+|---|---|
+| `HomeScores`, `AwayScores` | `play_seq` past the value stored with the order, with `last_play` the matching side (any score since the order was placed counts, in order) |
+| `NextScoreBy(side)` | The first scoring play after the order was placed is by `side`. If the other side scores first, the order is cancelled |
+| `PeriodEnds(n)` | Period `n` has ended (half-time, end of a quarter) |
+| `ScoreIs(home, away)` | The score has become exactly this |
+
+- An event-triggered order can open, add to, reduce or close a position. Opens and adds are checked against margin when they fire, not when placed.
+- It executes as IOC with the order's own slippage limit, at the first Live Feed price after the play (the goal guard means that's after the venues have repriced).
+- If the Feed is Final before it fires, it's cancelled.
+- The order stores the `play_seq` at placement, so it can never fire on a play that happened before it existed.
+
+**Fees** are Phoenix's: **taker 3.5 bps, maker 0.5 bps** of matched notional, paid to the treasury.
+
+### 6.7 Splines: how the house market maker quotes
+
+These copy Phoenix's spline liquidity, so the market maker can requote the whole book in one cheap update each time the Feed moves.
+- **A spline** is a market maker's `mid_price` plus up to 10 regions per side.
+  - Each region has `start_offset` (inclusive), `end_offset` (exclusive), `density` (lots per tick), `top_level_hidden_take_size` and `lifespan` in slots.
+  - A bid offset x is priced at `mid - x` and an ask offset at `mid + x`.
+  - A region's size is `(end - start) * density`.
+- **Matching:**
+  - A spline never skips a better FIFO price.
+  - At the same price the spline fills first, then FIFO.
+  - Several splines at one price share a fill in proportion to their size, rounded down, with the dust going in order.
+- **Fees:** the spline pays no fee. The taker pays the normal taker fee.
+- **Limits:** a spline is capped by `max_position_size {long, short}` and `leverage_decrease_bps`. An account with a spline can't also place FIFO orders, as on Phoenix.
+- **The house market maker:** the bot runs a spline per market from the house vault, centred on the Feed price, leaning against the house's own position and capped so the vault can't be liquidated (§8.3). That gives the book real depth from the first minute, so one trader can trade alone.
+
+### 6.8 Liquidation and settlement
+
+**Liquidation**, escalating as on Phoenix:
+1. **Through the book (tier 3):** the account's risk-increasing orders are cancelled, then its position is closed through the book with IOC orders. This may be partial, but each step has to improve the account's health or close the position. Each step is capped at 10% of the book's depth within 5 cents of the mark; the cap is chosen here, as Phoenix doesn't publish its own.
+2. **Backstop (tier 4):** the position and the account's remaining collateral move to the backstop account at the mark. The keeper then unwinds it through the book. The backstop account is funded by the house on devnet, and its losses and gains are the house's.
+3. **ADL (tier 5, or when the backstop can't cover):** the losing position is closed against the most profitable trader on the other side, at the mark. "Most profitable" is ranked by unrealised PnL × leverage. Phoenix doesn't publish its ranking, so this one is chosen here.
+
+**Liquidation fee:** 1% of the closed notional, half to whoever called the liquidation and half to the backstop account. Phoenix doesn't publish its fee, so this is chosen too.
+
+**Settlement at full time** (§6.9): when the Feed turns Final, the market moves to Settling:
+- every resting order and spline is cancelled;
+- funding is settled one last time;
+- `settle_position` closes each position at `final_ppm` (0 or $1 a contract).
+
+Nothing is liquidated during settlement. Any shortfall goes to the backstop account, then ADL.
+
+**No liquidation while Halted.** While the Feed is Halted (after a goal, or while the venues disagree) no account may be cancelled, liquidated, backstopped or deleveraged. They resume on the first Live price. The goal guard (§3) means that price is where the venues agreed after the play, so nobody is liquidated by one venue's first reaction. The trade-off is honest: an account that was going under anyway may end deeper under, and the backstop absorbs the difference.
+
+**Covered accounts are never liquidated.** An isolated subaccount whose collateral covers the most its position can lose (shorts: `size * (1 - entry)`, longs: `size * entry`, plus fees and 1% of notional towards funding) is marked `covered` and skipped by every liquidation step. Lock profit (§7) uses these. If funding wears the buffer away, the flag drops and normal margin rules apply.
+
+### 6.9 What changes because the underlying is a sports win chance
+
+| On Phoenix | Here | Why |
+|---|---|---|
+| Never expires | Settles at 0 or $1 at full time | A win chance becomes certain when the game ends |
+| Oracle is a spot price | Oracle is the three-venue median Feed | No single venue is the price |
+| Third mark component is other exchanges' perp prices | Index plus the book's smoothed basis (Phoenix's real-world-asset form) | No outside perp exists |
+| 25x to 40x on major crypto | 5x, 3x, 2x | A goal moves the price 20 to 40 cents in one jump. Phoenix's riskiest market, ANTHROPIC, is 6x and isolated only |
+| Fills anywhere inside the bounds | Also never below 1 cent or above 99 cents | A win chance can't leave 0 to 1 |
+| (not applicable) | Trading Halted means only cancels and reduce-only orders, and no liquidations | The Feed halts after every goal until the venues agree, and when they disagree or go quiet |
+| Conditional orders trigger on price | Also on game events: scores, the next score, the end of a period | Fans think in plays, not ticks |
+| (not applicable) | Fully covered isolated accounts can't be liquidated | A hedge must not vanish halfway through a game |
+
+### 6.10 Accounts
+
+| Account | PDA | Holds |
+|---|---|---|
+| `PerpsConfig` | `["config"]` | Admin, keeper, mint, treasury, backstop account, Feed program, paused |
+| `PerpMarket` | `["market", feed]` | Parameters, tiers, funding accumulator and premium samples, basis EMA, last trade, status (Open, Halted, Settling, Settled) |
+| `Book` | `["book", market]` | FIFO slab (§4) |
+| `Splines` | `["splines", market]` | Up to 8 registered splines |
+| `Trader` | `["trader", authority, portfolio, subaccount]` | Collateral, positions (market, size, quote position for the entry price, funding snapshot), open order count, conditional orders (with the `play_seq` at placement for event triggers), `covered` flag for isolated accounts |
+| `Vault` | Associated token account of `PerpsConfig` | Every trader's collateral |
+
+**Entry price** follows Phoenix: `entry = |quote_position| / |size|`. It's recalculated when a position grows, kept when it shrinks (realising PnL on the part closed), and reset when the position closes or flips.
+
+### 6.11 Instructions
+
+| Instruction | Signer | What |
+|---|---|---|
+| `create_trader(portfolio, subaccount)`, `delegate(position_authority)` | authority | |
+| `deposit(amount)`, `withdraw(amount)` | authority | A withdrawal must leave the account at tier 0 |
+| `fund_isolated(amount)`, `sweep_isolated()` | authority, anyone after close | |
+| `place_order(...)`, `cancel_orders(ids)`, `cancel_all()` | position authority | Margin is checked after matching. Every market the account holds is passed in |
+| `place_conditional(trigger, ...)`, `trigger_conditional(id)` | position authority, anyone | Trigger is a mark price (TP/SL) or a game event (§6.6) |
+| `mark_covered()` | anyone | Sets or clears an isolated account's `covered` flag (§6.8) |
+| `register_spline(...)`, `update_spline(mid, regions)` | market maker | |
+| `crank_funding()` | anyone, every minute | Samples the premium and settles hourly |
+| `cancel_risky_orders(trader)` | anyone at tier 2 or worse | |
+| `liquidate(trader, market, lots)` | anyone at tier 3 or worse | |
+| `backstop(trader, market)`, `adl(loser, winner, market)` | anyone at tier 4 / 5 | |
+| `settle_market()`, `settle_position(trader)` | anyone | After Final |
+| `add_market(feed, params)`, `set_params(...)` | admin | |
+
+## 7. Lock profit: hedging bets held on other venues
+
+### Why it works without touching the other venue
+
+Gameday only has to **see** a position, not control it. The hedge is a separate trade on Gameday's perps, paid for with the user's own gUSDC. The original bet stays where it is and pays out there.
+
+Worked example: 140 Bills Yes on World bought at 38¢ ($53.20). Bills score, the price is 70¢. Short 140 Bills win-chance contracts at 70¢ on Gameday.
+
+| At full time | World bet | Gameday short | Total |
+|---|---|---|---|
+| Bills win | +$140 - $53.20 = +$86.80 | -30¢ x 140 = -$42.00 | **+$44.80** |
+| Bills lose | -$53.20 | +70¢ x 140 = +$98.00 | **+$44.80** |
+
+### Which positions count
+
+| Venue | How Gameday sees it | Counts towards a lock |
+|---|---|---|
+| World | Token balances in the wallet, read from Solana. Cost from the wallet's own trades | Yes, winner markets |
+| Polymarket | Jupiter's positions API | Yes, winner markets |
+| Kalshi | Only positions bought through Jupiter. Otherwise Kalshi accounts sit behind each user's own login | Jupiter-bought ones, or a position the user types in, labelled "entered by you" |
+| Mentioned | Public API by wallet | No. Words aren't a win chance, so a win-chance perp can't hedge them |
+
+Spreads and totals are left out too, and the screen says "not covered by this lock".
+
+### The maths (`lib/model/hedge.ts`, client-safe)
+
+For one game and one result X (e.g. "home wins"), over every position that settles on X:
+
+```
+W = what the positions pay if X happens       (Yes on X pays its contracts; No on X pays 0; Yes on "X loses" pays 0; ...)
+L = what they pay if X doesn't
+C = what was paid for them                    (positions with no known cost are left out and named)
+E = W - L                                     net exposure to X, in contracts
+```
+
+- **Lock:** short E contracts on X's perp if E > 0, long if E < 0. With fill price p:
+  `locked = L + E * p - C - fees`, the same whichever way the game goes, at full time.
+- **Partial lock:** a slider from 0 to 100% of E.
+- **Soccer:** home, draw and away are three Feeds. Each result is hedged on its own perp. A position on the draw is hedged on the draw perp.
+- **Collateral:** the hedge goes in a fresh isolated subaccount, fully covered (§6.8): `E * (1 - p)` for a short, `E * p` for a long, plus fees and a 1% funding buffer. It can't be liquidated, so the lock can't quietly disappear.
+- **Shown before the user confirms:**
+  - the locked amount at full time;
+  - what closing both early would give now, which differs by the gap between the venue's price and the three-venue median;
+  - the collateral it ties up until full time;
+  - that the winnings arrive in two places (the venue and Gameday).
+
+### Double down
+
+The same exposure figure, in the other direction: a leveraged position on the same side as `E`, in the normal cross account, sized by the scenario ticket (§8).
+
+## 8. The bot, and the other off-chain pieces
+
+Swing and Perps need someone on the other side of every trade from the first minute, prices on chain every few seconds, and the clock-driven work no trader will do (open windows, resolve them, crank funding, liquidate, settle). One long-running process does all of it: **the bot**. With it running, a single trader can trade alone, against the house.
+
+None of this needs a program change. Everything below uses instructions the deployed programs already have; §8.9 lists the one optional later addition.
+
+### 8.1 The process
+
+- **One Node process, separate from the Next app:** `pnpm bot`, entry `bot/index.ts`, SERVER-ONLY code under `bot/`. Two reasons it isn't inside the web server:
+  - the web server's pollers only run while someone is watching (SPEC.md, Architecture); the bot has to run all game whether anyone is looking or not;
+  - it holds three signing keys, which stay out of the process that serves pages.
+- **It reuses the app's readers** (`lib/adapters/*`: Jupiter for Polymarket and scores, Kalshi, World over Solana, ESPN) and the app's pure models (`lib/sim/feed.ts` for the median, TWAP and goal guard; `lib/sim/house.ts` for the quotes, §8.3). The browser preview and the bot quote with the same function, so what the page shows before deploy is what the bot will do.
+- **Run one copy.** Two bots would fight over the same accounts and requote over each other. One deployment runs one process; the status endpoint (§8.7) shows its process id and start time so a second copy is easy to spot.
+- **Restarts are safe.** Everything it needs is read back from chain on start: Feeds, markets, the house account's positions, open Swing orders. It keeps no state it can't rebuild.
+
+### 8.2 The loops
+
+| Loop | Every | What it does |
+|---|---|---|
+| Slate | 60 s | Which games get Feeds and markets: NFL and Premier League games starting within 2 hours or live (`LIVE_LEAGUES`). Creates Feeds (`feed.create_feed`) and Perps markets (`perps.add_market`) for new ones |
+| Oracle | 3 s per live game | Reads every venue, publishes the median and TWAP (`feed.publish`), or `halt` when fewer than two venues remain or they disagree by more than 8¢ (§3) |
+| Scoreboard | 2 s per live game | Scores and periods from Jupiter's scores, ESPN as backup. A scoring play sends `feed.play` at once (the goal guard). Full time, once two venues and the scoreboard agree, sends `feed.finalize` |
+| Perps quotes | every Feed update, every fill seen, and at least every 20 s | Recomputes and sends `update_spline` per market (§8.3) |
+| Swing quotes | every Feed update and every fill seen | Cancels and replaces the house's two orders in each open window (§8.4) |
+| Swing windows | 5 s | `create_market` and `create_market_vaults` for every window starting in the next 60 minutes; `record_beat` just after each start; `resolve` (or `resolve_invalid`) just after each end; then `redeem` and `claim` the house's own shares and proceeds |
+| Funding | 60 s per market | `crank_funding` |
+| Triggers | after each `play`, and every Feed update | `trigger_conditional` for every TP/SL whose mark condition holds and every event trigger whose play has happened (read from all `Trader` accounts' conditional orders) |
+| Risk | every Feed update | For each trader account with a position in the market: `cancel_risky_orders` at tier 2, `liquidate` at tier 3, `backstop` at 4, `adl` at 5. Skipped while the Feed is Halted, as the program requires |
+| Covered flags | 60 s | `mark_covered` on isolated accounts whose funding buffer has moved across the line |
+| Settlement | on Final | `settle_market`, then `settle_position` for every trader in it |
+
+Accounts to watch are found with `getProgramAccounts` filtered by market, cached, and refreshed from the programs' events (`SplineUpdated`, fills, `ConditionalDone`) through a websocket subscription.
+
+### 8.3 The house vault and its Perps quotes
+
+**The vault** is a Perps trader account owned by the house key: `create_trader(1, 0)` from the house wallet, funded with gUSDC the admin mints (`gusdc` mints without limit on devnet). It registers one spline per market (`register_spline`) and never places FIFO orders (a spline account can't, as on Phoenix). The backstop (`create_trader(9, 0)`) stays a separate account, so liquidation losses never eat the quoting capital.
+
+**It can never be liquidated**, because it is sized to cover its worst case:
+- each market gets a risk budget `B` dollars (default $20,000 on devnet, `HOUSE_BUDGET`);
+- the most it may hold either way is `Q = B / max(I, 1 - I)` contracts, set on chain as `max_long_lots` and `max_short_lots` and refreshed with each update (the program enforces the cap: a fill that would take the house past it doesn't happen);
+- a long's worst case is `I` per contract (the result goes to 0), a short's `1 - I`, so the most one market can lose is `B`;
+- the vault holds at least the sum of `B` over every open market, plus 10% for funding and fees. Before each update the bot checks this and shrinks `B` for every market in proportion if the vault has fallen short.
+
+**The quotes**, for a market with index `I`, the house's position `q` (positive long) and cap `Q`:
+
+```
+u      = q / Q                                  how full the house is, -1..1
+mid    = I - skew * u                           skew = 2¢: a long house lowers its prices to find sellers
+half   = h0 + k * |I - I_10s|                   h0 = 0.2¢; k = 0.5; I_10s is the index 10 s ago,
+                                                 so the spread widens while the price is moving
+regions, each side, as offsets from mid:
+  [half,        half + 0.5¢)    density d1
+  [half + 0.5¢, half + 2¢)      density d2
+  [half + 2¢,   half + 5¢)      density d3
+d1, d2, d3 = 40%, 40%, 20% of D, spread evenly over each region's ticks
+D          = Q / 4 per side
+the side that would make the house fuller is scaled by (1 - |u|):
+  when u > 0 the bids thin out, when u < 0 the asks do
+lifespan   = 75 slots (about 30 s) on every region
+```
+
+- **Ticks:** 0.1¢, so the regions are 2, 5, 15, 30 ticks deep. Every quote also stays inside the program's price bounds (index ± 1/max leverage, never below 1¢ or above 99¢); regions that would cross them are clipped.
+- **Fills refresh the curve:** a region's `filled` counter resets on each `update_spline`, so after any fill the bot requotes with the new `q`, which moves the mid and thins the side that filled.
+- **Pulled when it should be:** on `halt`, `play` or a Feed older than 10 s, the bot sends `update_spline` with no regions. It requotes on the first Live publish after.
+- **If the bot dies, the quotes die with it:** every region expires after its lifespan, so a dead bot leaves an empty book within about 30 seconds, never stale prices. Traders can still cancel; nothing opens until it's back.
+- **At Final:** `remove_spline`, then the house's position settles like everyone else's.
+
+This is the same idea as Hyperliquid's HLP or Jupiter's JLP (a pool of money that is the other side of the market), kept inside Phoenix's book: the house is one maker among any others, and any trader can still post limit orders against it or in front of it.
+
+### 8.4 The house's Swing quotes
+
+Swing has no splines, so the house quotes with ordinary limit orders from the house wallet, two per open window:
+
+```
+fair = Φ((x - beat) / (σ * sqrt(τ)))            as §5: x the TWAP now, τ the seconds left
+       0.5 before the window starts
+mid  = fair + 1¢ * (house Down - house Up) / 500    a house long Down raises its Up prices,
+                                                   so traders are drawn to buy Down from it
+h    = 1¢, 2¢ in the last 30 s
+Up bid   = mid - h       (Buy Up, escrows the price in gUSDC)
+Up ask   = mid + h       (Buy Down at 1 - (mid + h): sits as an ask on the Up book)
+size     = S * (τ / 300), at least 20 shares;  S = 2,000 shares
+```
+
+- Quoting both sides as **buys** means the house needs only gUSDC: a trader buying Up fills against the house's Buy Down as a mint (§5), and the house ends up holding the matching Down.
+- It requotes with `cancel_all` and two `place_order`s in one transaction, on every Feed update and every fill.
+- It stops quoting a window 5 seconds before its end, and pulls everything on Halt.
+- After `resolve` it `redeem`s its winning shares and `claim`s its maker proceeds, so the money is back in the house wallet for the next window.
+- Worst case per window: `2 * S` shares, at most $4,000 on devnet.
+
+### 8.5 Keys, accounts and setup
+
+| Key | Signs | Env |
+|---|---|---|
+| Oracle | `feed.publish`, `play`, `halt`, `finalize` | `ORACLE_KEYPAIR` |
+| Keeper | `swing.create_market` and `create_market_vaults` (it also pays their rent). Everything else in §8.2 is permissionless and is signed by the keeper too, as fee payer | `KEEPER_KEYPAIR` |
+| House | the house trader account (`update_spline`, deposits) and the house's Swing orders | `HOUSE_KEYPAIR` |
+| Admin | config, `add_market`, minting gUSDC for the house | `ADMIN_KEYPAIR`, used by `pnpm bot:setup` only, not by the running bot |
+
+- Each is a keypair file path, devnet only, never in the repo, never sent to the browser. Three separate keys so a leak of one doesn't give the others.
+- **RPC:** `SOLANA_RPC_URL` must be a paid devnet endpoint (Helius or similar). The bot sends a few transactions a second per live game; the public endpoint rate-limits that.
+- **Fees:** each key needs devnet SOL. The bot warns at 1 SOL and stops quoting at 0.2 SOL rather than fail halfway through a requote.
+- **`pnpm bot:setup`** (run once, idempotent, after the deploy in `contracts/README.md`):
+  1. `gusdc.initialize`, a treasury account;
+  2. `feed.init_config(oracle)`;
+  3. `swing.init_config(keeper, resolver = oracle, 500, 300)`;
+  4. the backstop `create_trader(9, 0)`, then `perps.init_config(keeper, backstop)`;
+  5. the house account `create_trader(1, 0)`, mint and `deposit` the vault (default $250,000 gUSDC);
+  6. fund the backstop (default $50,000) and the house wallet's Swing float (default $50,000).
+
+### 8.6 Safety
+
+- **Quotes expire** (§8.3): a crash means an empty book within 30 s, not a stale one.
+- **Pause switch:** `BOT_PAUSE=1`, or `pnpm bot:pause`, pulls every spline and Swing order and keeps the oracle and keeper running, so markets still resolve and settle.
+- **The house can't be liquidated** (§8.3) and its loss per market is capped at `B`.
+- **Stale venues:** a venue price older than 20 s is dropped from the median (§3); with fewer than two left the Feed halts and the house pulls its quotes.
+- **The race it can lose:** a trader watching Polymarket can see a price move up to one oracle cycle (3 s) before the house requotes. The defences are the goal guard (scoring plays halt the Feed and the quotes before venues reprice), the spread widening with the last 10 s of movement, and the cap `Q`. On devnet with test money this is a cost we accept and measure (§8.7), not one we pretend away.
+- **Only the oracle moves prices.** The house never quotes off its own book or last trade, so a trade can't move the price the house quotes at, and leverage can't be used to push it.
+
+### 8.7 What it reports
+
+- `GET /status` on a local port (`BOT_STATUS_PORT`, default 3101), read by the app's `/api/bot` route for the pages:
+  - per game: the Feed's last publish and status, each venue's last price and age;
+  - per market: the house's position, `u`, its realised and unrealised PnL, the last requote time;
+  - per Swing window: the house's orders and net shares;
+  - balances of the three keys and the vault.
+- The pages show "Market maker offline" when the last requote is older than 30 s, and the Feed's age everywhere it shows the index.
+- A line per action to stdout (JSON), so a recorded game can be replayed and the house's PnL checked against it.
+
+### 8.8 In the browser before deploy
+
+`lib/sim/house.ts` is the quote function of §8.3 and §8.4, pure and client-safe. The preview (§12) uses it with the house's position set to the opposite of the one trader's, so the page's book thins and skews the way the real one will. The bot imports the same file.
+
+### 8.9 Later: a public vault
+
+On devnet the house funds the vault. To let anyone deposit into it and share its PnL (Hyperliquid's HLP), the perps program would need a `Vault` account owning the house trader account, with `vault_deposit` and `vault_withdraw` minting and burning shares at the vault's value (collateral plus unrealised PnL at mark), and a withdrawal delay so depositors can't leave just before a goal. Not needed for the hackathon; listed so the design has room for it.
+
+### 8.10 Other off-chain pieces
+
+- **`lib/model/hedge.ts`** (client-safe): exposure per result and the lock sizing (§7).
+- **`lib/model/scenario.ts`** (client-safe): the scenario ticket. Before any perps order the ticket shows what happens to the position **if the home side scores next, if the away side scores next, and if nobody scores in the next 10 minutes**, with the liquidation that would follow where one would. It works from the current prices and the clock alone:
+  - Soccer: fit remaining-goal rates for each side so that a Poisson model reproduces the current home, draw and away prices with the time left. Then price the three cases from that model.
+  - NFL: fit a final-margin model, normal with mean μ and spread shrinking with the time left, to the current price. A touchdown moves μ by 7 points, a field goal by 3.
+  - Shown as an estimate, never as a promise.
+  - Checked against real games: the price chart's play markers already pair each big move with its play, so recorded games give the real jump sizes to compare against.
+- **Kalshi entry:** a small form in Your bets to type in a Kalshi position (result, side, contracts, price paid). It's stored in the browser only, used only for lock sizing, and always labelled as entered by the user.
+- **`/api/faucet`:** 100 gUSDC per wallet per day on devnet.
+- **Replay:** in replay mode the oracle publishes the fixture's prices to a devnet Feed, so the whole loop can be demoed without a live game.
+- **On the game pages** (Overview, Swing and Perps tabs; built now on a simulation, §12):
+  - a **Swing** card: the live window and the next one, the price to beat against the live price, Up and Down prices from the book, a buy box, your shares and a countdown;
+  - a **Perps** card: the order book, long and short with a leverage slider, the scenario ticket, the liquidation price (Phoenix's formula, `C + U_other + q(P - P_entry) = M_other + f_maint * |q| * P / L`), funding, TP/SL and event triggers ("close if they score");
+  - **Lock profit** and **Double down** buttons in the Your bets card, each showing the outcome before the user confirms;
+  - the Feed's line on the existing chart, with each venue beside it.
+
+## 9. Tests
+
+The harness is LiteSVM or anchor-bankrun, which lets tests jump the clock and slots forward.
+
+- **`book`:**
+  - price-time priority;
+  - each order kind;
+  - expiry;
+  - `match_limit`;
+  - the three self-trade modes;
+  - the 64-orders-per-side cap;
+  - an incoming order that consumes the whole book;
+  - a fuzz test of random orders against a simple reference matcher.
+- **Feed:**
+  - only the oracle publishes;
+  - time and `seq` only move forward;
+  - two venues are required;
+  - Final can't be undone;
+  - the history buffer wraps;
+  - `play` only raises the score on the side that scored, increases `play_seq` and halts.
+- **Swing:**
+  - split and merge round trip;
+  - all four match types;
+  - a taker's excess escrow is refunded;
+  - the fee matches the formula;
+  - a tie resolves Up;
+  - a missing price resolves 50/50;
+  - redeem;
+  - all tokens redeemed means the vault is empty (the backing invariant).
+- **Perps:**
+  - margin at each tier;
+  - initial margin with resting orders on both sides;
+  - entry price through increase, reduce and flip;
+  - a funding accumulator round trip;
+  - mark as a median of three;
+  - fills refused outside the price bounds;
+  - TP/SL triggers;
+  - spline-before-FIFO at the same price, with pro-rata fills;
+  - a liquidation that improves health;
+  - backstop;
+  - ADL;
+  - a goal-sized jump taking an account straight to tier 5;
+  - settlement at 0 and at 1;
+  - only reduce-only orders while Halted;
+  - no liquidation while Halted, then liquidation on the first Live price;
+  - each event trigger, including `NextScoreBy` cancelled when the other side scores first, and an order never firing on a play from before it was placed;
+  - a covered account riding the price to 99¢ without being liquidated.
+- **Hedge and scenario (TypeScript, `pnpm test`):**
+  - the worked example locks +$44.80 either way;
+  - mixed Yes and No positions across venues;
+  - a position with unknown cost left out and named;
+  - soccer's three results;
+  - the Poisson and margin models reproduce the current price before applying a score.
+- **End to end on devnet:** a recorded game replayed through the oracle and the keeper, with Swing windows resolving, an event-triggered close on the goal, a lock that pays the same either way, and a liquidation after the goal guard lifts.
+
+## 10. Scope, honestly
+
+This is two order-book exchanges, a price feed and the bot that runs them (§8), and a faithful Phoenix copy is the largest part. The shared `book` crate keeps the matching work to one engine. The work is in this order, and the cut line is where things stop if time runs out:
+
+1. **Days 1 and 2:** `book` crate and its tests, the Feed program (with scores, plays and the goal guard), and the oracle publishing to devnet.
+2. **Day 3:** Swing, complete: split and merge, the book, resolution, redemption, and the house market maker.
+3. **Days 4 and 5:** Perps core, then the features that make it Gameday's:
+   - the FIFO book with limit, IOC, post-only and reduce-only orders;
+   - cross margin, risk tiers, and isolated covered subaccounts;
+   - mark and funding;
+   - liquidation through the book, then backstop, with no liquidation while Halted;
+   - settlement at full time;
+   - conditional orders with event triggers (price TP/SL comes free with them);
+   - Lock profit and the scenario ticket in the app, then the Perps card.
+4. **Day 6:** an end-to-end run on a live game, the demo video and the write-up. The demo leads with Lock profit on a World position and a "close if they score" order firing on a goal.
+
+**Cut line, in order:**
+- Word windows.
+- Splines: the house quotes with FIFO limit orders instead.
+- Double down as its own button (the Perps card does the same thing).
+- ADL: the backstop absorbs everything.
+- FOK.
+- Kalshi entry.
+
+Not cut: event triggers, Lock profit, covered accounts, the goal guard, the scenario ticket and one-tap trading (§11). They are the difference from Levr Bet and Perp.com.
+
+Each is listed above as Phoenix does it, so it can be added back after the hackathon without redesigning anything.
+
+**Out of scope:**
+- Mainnet and real money: short-dated sports trading and leverage on it raise licensing questions.
+- A decentralised oracle.
+- SOL and cbBTC as collateral.
+- Maker rebates.
+- Phoenix's referral and builder-fee programs.
+
+## 11. One-tap trading: session keys
+
+A goal reprices everything in seconds, so a Solflare popup on every order is too slow. One approval starts a session; after that each order is one tap.
+
+### How it works
+
+- **One Gameday trading account** for Swing and Perps: the Perps cross account (§6.3) also pays for Swing orders, so the session needs one deposit, not one per program. Swing's `place_order` takes its escrow from that account rather than the user's token account.
+- **Starting a session** is one Solflare transaction:
+  1. create a session key in the browser (Ed25519, WebCrypto, not extractable, kept in IndexedDB);
+  2. one transaction, signed by Solflare: `create_session(session_key, expires, per_order_cap, total_cap)` and `deposit(amount)`.
+- **Trading:** every Swing and Perps instruction accepts either the account's authority or a live session key as signer. The session key signs in the browser; a fee payer run by the server pays the network fee, so the session key holds no SOL.
+- **What a session key can do:** place and cancel orders, set TP/SL and event triggers, split and merge, redeem into the trading account.
+- **What it can't:** withdraw, fund an isolated account from outside the trading account, create or extend a session, or move funds to any other account.
+- **Limits, checked on chain:** an expiry (1, 4 or 12 hours), a cap per order and a cap in total, both on the margin or cost the order adds. An order over a cap needs Solflare. The user can end the session at any time (`revoke_session`, Solflare signs).
+
+### On chain
+
+Either of two ways, decided when the programs are built:
+- **MagicBlock's session-keys program** (`KeyspM2ssCJbqUhQ4k7sveSiY4WjnYsrXkC8oDbwde5`): a `SessionToken` account per session, checked with its `session_auth_or` macro in each instruction. Caps are added in our own `Session` account beside it.
+- **Our own `Session` account**, PDA `["session", trader, session_key]`, with `expires`, `per_order_cap`, `total_cap` and `spent`. This is Phoenix's `position_authority` (§6.3) with an expiry and caps added.
+
+### In this app now
+
+The programs aren't deployed yet, so the app runs the session in the browser against the simulation (§12):
+- turning it on makes the key and asks Solflare to sign one grant message naming the key, the expiry and the caps (`lib/client/session.ts`);
+- each order is then signed by the session key with no popup, and its spend is counted against the caps;
+- with one-tap off, or over a cap, each order asks Solflare to sign;
+- every fill records who signed it: the session key, Solflare, or the keeper.
+
+## 12. The app before the programs deploy
+
+The Swing and Perps pages (`/game/[id]/swing`, `/game/[id]/perps`) are built and run today on a browser simulation of these rules, so the interface and the rules can be tried before devnet:
+- `lib/sim/feed.ts` works out the Feed from the venues' live price lines exactly as §3 says: the median, the TWAP, the goal guard (halted from a scoring play until the venues agree within 8¢ for 10 s), halting when they're more than 8¢ apart, and play_seq from the scoreboard.
+- `lib/sim/house.ts` is the bot's quote function (§8.3, §8.4), and `lib/sim/book.ts` lays its spline out as price levels, so the preview's book skews and thins against the trader's position the way the real house will.
+- `lib/sim/exchange.ts` is the two programs and the keeper: Swing windows, price to beat, resolution and payout, Polymarket's fee; Phoenix's margin, tiers, entry price, funding, fees, TP/SL, liquidation price and liquidation; event triggers; covered isolated accounts; settlement at full time.
+- `lib/model/hedge.ts` (Lock profit) and `lib/model/scenario.ts` (the scenario ticket) are the client-safe pieces §8 names, and will stay as they are.
+- In a replay the TWAP is 4 s and windows 20 s, so a whole recorded game fits in a few minutes.
+- The account holds test USDC from a faucet in the page. Everything is labelled a devnet preview; no real money moves.
+
+When the programs are deployed, the simulation is replaced by their instructions and the oracle's Feed; the pages and the two models stay.
+
+## Sources
+
+- MagicBlock session keys: `KeyspM2ssCJbqUhQ4k7sveSiY4WjnYsrXkC8oDbwde5`, the `session-keys` crate and its `session_auth_or` macro.
+- Polymarket: [resolution](https://docs.polymarket.com/concepts/resolution), [Chainlink TWAP](https://docs.polymarket.com/market-data/chainlink-twap), [fees](https://docs.polymarket.com/trading/fees), [positions and tokens](https://docs.polymarket.com/concepts/positions-tokens), [maker rebates](https://docs.polymarket.com/developers/market-makers/maker-rebates-program), and a live market page, `polymarket.com/event/btc-updown-15m-<start>`.
+- Phoenix: [perpetual futures](https://docs.phoenix.trade/phoenix/perpetual-futures.md), [mark price](https://docs.phoenix.trade/phoenix/margin-and-risk/mark-price.md), [price bounds](https://docs.phoenix.trade/phoenix/real-world-assets/mark-price-and-bounds.md), [funding](https://docs.phoenix.trade/phoenix/margin-and-risk/funding-rate.md), [margin maths](https://docs.phoenix.trade/phoenix/margin-and-risk/margin-math.md), [leverage tiers](https://docs.phoenix.trade/phoenix/margin-and-risk/leverage-tiers.md), [liquidations](https://docs.phoenix.trade/phoenix/margin-and-risk/liquidations.md), [entry price and PnL](https://docs.phoenix.trade/phoenix/margin-and-risk/entry-price-pnl.md), [order types](https://docs.phoenix.trade/phoenix/matching-engine/order-types.md), [FIFO book](https://docs.phoenix.trade/phoenix/matching-engine/fifo-order-book.md), [splines](https://docs.phoenix.trade/phoenix/matching-engine/spline-liquidity.md), [TP/SL](https://docs.phoenix.trade/phoenix/matching-engine/take-profit-stop-loss.md), [fees](https://docs.phoenix.trade/phoenix/matching-engine/fees.md), [accounts](https://docs.phoenix.trade/phoenix/collateral-and-accounts/accounts.md).

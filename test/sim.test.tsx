@@ -1,0 +1,271 @@
+// Swing, Perps, the Feed, Lock profit and the scenario ticket: the rules in
+// docs/contracts.md, run in the browser simulation until the programs deploy.
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { fixtureSchema } from '../lib/replay/fixture'
+import { ReplayEngine } from '../lib/replay/engine'
+import { Ctx, type LiveValue } from '../lib/client/live'
+import type { FeedEvent, Game, Market, UnifiedPosition, Venue, ViewState } from '../lib/model/types'
+import { VENUES } from '../lib/model/types'
+import { withoutVenues } from '../lib/model/hide'
+import type { Point } from '../lib/model/series'
+import { feeds, playsOf, type FeedSet } from '../lib/sim/feed'
+import {
+  addTrigger, emptyAccount, faucet, health, liquidationPrice, placePerp, step, swingBuy, swingFee, swingQuote, windowAt, type Account, type Ctx as XCtx,
+} from '../lib/sim/exchange'
+import { exposure, lock, outcomes } from '../lib/model/hedge'
+import { fitSoccer, scenarios, soccer } from '../lib/model/scenario'
+import { GameView } from '../components/GameView'
+import { SwingScreen } from '../components/swing/SwingScreen'
+import { PerpsScreen } from '../components/perps/PerpsScreen'
+
+const game = (over: Partial<Game> = {}): Game => ({
+  id: 'nfl-2026-12-06-kc-buf', league: 'nfl', startsAt: '2026-12-06T18:00:00Z', status: 'live',
+  home: { code: 'buf', name: 'Buffalo Bills', short: 'Bills' }, away: { code: 'kc', name: 'Kansas City Chiefs', short: 'Chiefs' },
+  score: { home: 7, away: 3, period: 'Q2', clock: '8:00' }, externalIds: { jupiterEventIds: [], mentionedMarketIds: [] }, ...over,
+})
+const mkt = (venue: Venue, pick: 'home' | 'away', yes: number): Market => ({
+  id: `${venue}:${pick}`, venue, gameId: 'g', kind: 'winner', title: pick, yesPrice: yes, noPrice: 1 - yes, volume: null, status: 'open', outcome: null, url: null, pick,
+})
+const VEN: Venue[] = ['world', 'polymarket', 'kalshi']
+
+/** Three venues whose home price follows `f(t)`, each a little apart. */
+function lines(f: (t: number) => number, from = 0, to = 2000) {
+  const series = new Map<string, Point[]>()
+  const markets: Market[] = []
+  VEN.forEach((v, i) => {
+    const off = (i - 1) * 0.01
+    const home: Point[] = [], away: Point[] = []
+    for (let t = from; t <= to; t += 1) { home.push([t, f(t) + off]); away.push([t, 1 - f(t) - off]) }
+    series.set(`${v}:home`, home); series.set(`${v}:away`, away)
+    markets.push(mkt(v, 'home', home.at(-1)![1]), mkt(v, 'away', away.at(-1)![1]))
+  })
+  return { series, markets }
+}
+
+const ctxAt = (g: Game, l: ReturnType<typeof lines>, now: number, events: FeedEvent[] = []): XCtx => {
+  const fs = feeds(g, l.markets, l.series, events, VEN, now, false)
+  return { fs, twap: (r, t) => feeds(g, l.markets, l.series, events, VEN, t, false).feeds.find((f) => f.result === r)?.twap ?? null }
+}
+
+test('the Feed is the median of the venues, and the goal guard halts it until they agree', () => {
+  const g = game()
+  const l = lines((t) => (t < 1000 ? 0.6 : 0.75))
+  const fs = feeds(g, l.markets, l.series, [], VEN, 900, false)
+  const home = fs.feeds.find((f) => f.result === 'home')!
+  assert.equal(home.price!.toFixed(2), '0.60')
+  assert.equal(home.status, 'live')
+  assert.equal(home.venues.length, 3)
+
+  const goal: FeedEvent = { id: 'td', gameId: g.id, at: new Date(1000 * 1000).toISOString(), kind: 'score', source: 'espn', title: 'Bills touchdown', score: [3, 14] }
+  const during = feeds(g, l.markets, l.series, [goal], VEN, 1005, false).feeds[0]!
+  assert.equal(during.status, 'halted')
+  assert.match(during.reason!, /Goal guard/)
+  const after = feeds(g, l.markets, l.series, [goal], VEN, 1030, false).feeds[0]!
+  assert.equal(after.status, 'live', 'resumes once the venues have agreed for ten seconds')
+  assert.deepEqual(playsOf(g, [goal]).map((p) => [p.seq, p.kind, p.score]), [[1, 'home', [14, 3]]])
+})
+
+test('venues more than 8 cents apart halt the Feed', () => {
+  const g = game()
+  const l = lines(() => 0.5)
+  l.series.set('world:home', [[0, 0.7], [2000, 0.7]])
+  assert.match(feeds(g, l.markets, l.series, [], VEN, 1500, false).feeds[0]!.reason!, /apart/)
+})
+
+test('Swing: Polymarket’s fee, Up on a tie, and a winning share pays $1', () => {
+  assert.equal(swingFee(100, 0.5).toFixed(2), '1.25')
+  const g = game()
+  const l = lines((t) => 0.6 + (t > 1200 ? 0.03 : 0))
+  let a = faucet(emptyAccount(1000), 1000).a
+  const c = ctxAt(g, l, 1010)
+  const w = windowAt(c.fs, 'home')
+  assert.equal(w.start, 900)
+  const q = swingQuote(c, w, 0.002)
+  assert.ok(q.beat !== null && Math.abs(q.beat - 0.6) < 0.001)
+  const r = swingBuy(a, c, w, q, 'up', 50, 'session')
+  assert.ok(r.ok, r.message)
+  a = r.a
+  const shares = a.swing[0]!.up
+  assert.ok(a.cash < 1000 - 49.99)
+  a = step(a, ctxAt(g, l, 1300))
+  const h = a.swing[0]!
+  assert.equal(h.outcome, 'up')
+  assert.equal(h.paid, shares)
+
+  // Flat line: the final price equals the price to beat, which is Up.
+  const flat = lines(() => 0.5)
+  let b = faucet(emptyAccount(1000), 1000).a
+  const cf = ctxAt(g, flat, 1010)
+  const wf = windowAt(cf.fs, 'home')
+  b = swingBuy(b, cf, wf, swingQuote(cf, wf, 0.002), 'down', 10, 'wallet').a
+  b = step(b, ctxAt(g, flat, 1300))
+  assert.equal(b.swing[0]!.outcome, 'up')
+  assert.equal(b.swing[0]!.paid, 0)
+})
+
+test('Perps: Phoenix margin refuses too much, the liquidation price is where health breaks, and nobody is liquidated while halted', () => {
+  const g = game()
+  const l = lines(() => 0.5)
+  const fs = feeds(g, l.markets, l.series, [], VEN, 1000, false)
+  const a0 = faucet(emptyAccount(1000), 1000).a
+  assert.equal(placePerp(a0, fs, { result: 'home', side: 'buy', size: 20_000, type: 'market', via: 'session' }).ok, false, 'over 5x is refused')
+  const r = placePerp(a0, fs, { result: 'home', side: 'buy', size: 8_000, type: 'market', via: 'session' })
+  assert.ok(r.ok, r.message)
+  const a = r.a
+  const p = a.cross[0]!
+  assert.ok(p.size === 8_000 && p.entry > 0.5 && p.entry < 0.52)
+  const liq = liquidationPrice(a, fs, 'home')!
+  assert.ok(liq > 0.38 && liq < p.entry)
+
+  // Just below the liquidation price, halted after a goal: kept.
+  const drop = lines((t) => (t < 1500 ? 0.5 : liq - 0.01))
+  const goal: FeedEvent = { id: 'td', gameId: g.id, at: new Date(1500 * 1000).toISOString(), kind: 'score', source: 'espn', title: 'Chiefs touchdown', score: [10, 7] }
+  const halted = step(a, ctxAt(g, drop, 1502, [goal]))
+  assert.equal(halted.cross.length, 1)
+  // Live again: liquidated.
+  const live = step(halted, ctxAt(g, drop, 1600, [goal]))
+  assert.equal(live.cross.length, 0)
+  assert.match(live.fills[0]!.what, /Liquidated/)
+})
+
+test('an event trigger fires only on a later play, at the first Live price after it', () => {
+  const g = game()
+  const l = lines((t) => (t < 1500 ? 0.5 : 0.7))
+  const earlier: FeedEvent = { id: 'fg', gameId: g.id, at: new Date(500 * 1000).toISOString(), kind: 'score', source: 'espn', title: 'Bills field goal', score: [3, 10] }
+  const c0 = ctxAt(g, l, 1000, [earlier])
+  let a = faucet(emptyAccount(1000), 1000).a
+  a = addTrigger(a, c0.fs, { result: 'home', on: { kind: 'homeScores' }, do: { kind: 'open', side: 'long', size: 500 }, slippage: 0.05, via: 'session' }).a
+  a = step(a, c0)
+  assert.equal(a.triggers.length, 1, 'a play from before it was placed does not fire it')
+  const td: FeedEvent = { id: 'td', gameId: g.id, at: new Date(1500 * 1000).toISOString(), kind: 'score', source: 'espn', title: 'Bills touchdown', score: [3, 17] }
+  a = step(a, ctxAt(g, l, 1502, [earlier, td]))
+  assert.equal(a.triggers[0]?.waiting, true, 'armed by the touchdown, waiting out the goal guard')
+  a = step(a, ctxAt(g, l, 1530, [earlier, td]))
+  assert.equal(a.triggers.length, 0)
+  assert.ok(a.cross[0]!.entry > 0.69, 'filled at the price after the venues agreed')
+})
+
+test('settlement at full time closes at $1 or $0', () => {
+  const g = game()
+  const l = lines(() => 0.5)
+  let a = faucet(emptyAccount(1000), 1000).a
+  a = placePerp(a, feeds(g, l.markets, l.series, [], VEN, 1000, false), { result: 'home', side: 'buy', size: 1000, type: 'market', via: 'session' }).a
+  const before = a.cash
+  a = step(a, ctxAt(game({ status: 'final', score: { home: 24, away: 20 } }), l, 1100))
+  assert.equal(a.cross.length, 0)
+  assert.ok(a.cash - before > 480, 'the long paid out at $1')
+  assert.equal(health(a, feeds(g, l.markets, l.series, [], VEN, 1100, false)).tier, 0)
+})
+
+test('Lock profit: the worked example pays $44.80 either way', () => {
+  const g = game()
+  const markets: Record<string, Market> = { 'world:buf': { ...mkt('world', 'home', 0.7), id: 'world:buf' } }
+  const pos: UnifiedPosition = {
+    id: 'p', venue: 'world', gameId: g.id, marketId: 'world:buf', marketTitle: 'Bills', side: 'yes', contracts: 140,
+    avgPriceUsd: 0.38, markPriceUsd: 0.7, costUsd: 53.2, valueUsd: 98, pnlUsd: 44.8, status: 'open', url: null,
+  }
+  const e = exposure(g, 'home', [pos], markets)
+  assert.equal(e.net, 140)
+  const l = lock(e, 0.7)!
+  assert.equal(l.side, 'short')
+  const o = outcomes(e, { ...l, fees: 0 })
+  assert.equal(o.ifWin.toFixed(2), '44.80')
+  assert.equal(o.ifLose.toFixed(2), '44.80')
+  assert.ok(Math.abs(l.collateral - (140 * 0.3 + l.fees + 140 * 0.7 * 0.01)) < 1e-9)
+})
+
+test('the scenario ticket: a fitted soccer model gives back today’s prices, and a goal moves them the right way', () => {
+  const fit = fitSoccer(0, { home: 0.45, away: 0.3 })
+  const back = soccer(0, fit.lh, fit.la)
+  assert.ok(Math.abs(back.home - 0.45) < 0.01 && Math.abs(back.away - 0.3) < 0.01)
+  const g = game({ league: 'epl', score: { home: 0, away: 0, clock: "60'" } })
+  const s = scenarios(g, { home: 0.45, away: 0.3, draw: 0.25 })!
+  const by = Object.fromEntries(s.cases.map((c) => [c.key, c.prices]))
+  assert.ok(by.home!.home > 0.6 && by.away!.home < 0.25 && by.quiet!.draw > 0.25)
+  const nfl = scenarios(game(), { home: 0.6, away: 0.4, draw: 0 })!
+  const n = Object.fromEntries(nfl.cases.map((c) => [c.key, c.prices.home]))
+  assert.ok(n.home! > n.homeFg! && n.homeFg! > 0.6 && n.away! < n.awayFg! && n.awayFg! < 0.6)
+})
+
+// --- Rendering, across the scripted replay -------------------------------------
+
+const fixture = fixtureSchema.parse(JSON.parse(readFileSync(new URL('../fixtures/replay-nfl-kc-buf.json', import.meta.url), 'utf8')))
+const GAME = fixture.focusGameId
+function at(t: number): ViewState {
+  const e = new ReplayEngine(fixture)
+  e.seek(t * 1000)
+  return {
+    ...withoutVenues(e.records(GAME), new Set(VENUES.filter((v) => v === 'mentioned'))),
+    meta: { mode: 'replay', serverTime: '', wallet: null, walletKind: 'demo', sources: [], venues: VEN, replay: null },
+  }
+}
+const noop = async () => undefined
+const html = (state: ViewState, node: React.ReactNode) => renderToStaticMarkup(
+  <Ctx.Provider value={{ state, link: 'open', sid: 's', wallet: null, signedIn: false, connect: noop, disconnect: noop, signIn: noop, replay: noop, viewing: null, view: () => undefined, replaying: false, setReplaying: () => undefined, alerts: false, setAlerts: async () => null } satisfies LiveValue}>{node}</Ctx.Provider>)
+
+test('Swing and Perps render through the replay, with the index, the window and Lock profit', () => {
+  for (const t of [0, 30, 91, 140, 175]) {
+    const s = at(t)
+    for (const page of [<SwingScreen key="s" />, <PerpsScreen key="p" />]) {
+      const out = html(s, <GameView id={GAME}>{page}</GameView>)
+      assert.doesNotMatch(out, /NaN|undefined|Infinity|\[object/)
+    }
+  }
+  const swing = html(at(91), <GameView id={GAME}><SwingScreen /></GameView>)
+  assert.match(swing, /Up or Down/)
+  assert.match(swing, /Price to beat/)
+  const perps = html(at(91), <GameView id={GAME}><PerpsScreen /></GameView>)
+  assert.match(perps, /Order book/)
+  assert.match(perps, /Lock profit/)
+  assert.match(perps, /median of the venues/)
+})
+
+test('a feed set always numbers its plays from one', () => {
+  const s = at(175)
+  const g = s.games[GAME]!
+  const fs: FeedSet = feeds(g, Object.values(s.markets).filter((m) => m.gameId === GAME), new Map(), Object.values(s.events), VEN, Date.parse(g.startsAt) / 1000 + 1e5, true)
+  assert.deepEqual(fs.plays.map((p) => p.seq), fs.plays.map((_, i) => i + 1))
+})
+
+// --- The house (docs/contracts.md §8.3, §8.4) -------------------------------------
+
+test('the house spline: capped at its budget, centred on the index when flat, leaning against what it holds', async () => {
+  const { perpsSpline, splineLevels, capFor, HOUSE, swingQuote: houseSwing } = await import('../lib/sim/house')
+  const cap = capFor(0.6)
+  assert.ok(cap * 0.6 <= HOUSE.budget + 1, 'a full long loses at most the budget at full time')
+  const flat = perpsSpline(0.6, 0, 0.6)
+  assert.equal(flat.mid, 0.6)
+  assert.deepEqual(flat.bids.map((r) => r.density), flat.asks.map((r) => r.density))
+
+  const long = perpsSpline(0.6, cap / 2, 0.6)
+  assert.ok(long.mid < 0.6, 'a long house lowers its prices to find sellers')
+  assert.ok(long.bids[0]!.density < long.asks[0]!.density, 'and buys less')
+  const lv = splineLevels(long, cap / 2, 0.4, 0.8)
+  assert.ok(lv.bids.at(-1)!.total <= cap - cap / 2, 'never buys past its cap')
+
+  assert.ok(perpsSpline(0.6, 0, 0.55).half > flat.half, 'the spread widens while the index is moving')
+
+  const q = houseSwing(0.6, 0.6, 0.002, 200, 300, 0)
+  assert.equal(Math.round((q.ask - q.bid) * 100), 2)
+  assert.ok(houseSwing(0.6, 0.6, 0.002, 200, 300, 1000).mid > q.mid, 'a house long Down raises its Up price')
+  assert.ok(houseSwing(0.6, 0.6, 0.002, 20, 300, 0).size < q.size, 'smaller near the end')
+  assert.equal(houseSwing(0.6, 0.6, 0.002, 4, 300, 0).quoting, false, 'stops 5 s before the end')
+})
+
+test('after a trader goes long, the house is short, so the next long costs more', async () => {
+  const { perpsBook, housePosition } = await import('../lib/sim/exchange')
+  const g = game()
+  const l = lines(() => 0.5)
+  const fs = feeds(g, l.markets, l.series, [], VEN, 1000, false)
+  const a0 = faucet(emptyAccount(1000), 1000).a
+  const before = perpsBook(fs, 'home', a0).asks[0]!.price
+  const a = placePerp(a0, fs, { result: 'home', side: 'buy', size: 4000, type: 'market', via: 'session' }).a
+  assert.equal(housePosition(a, 'home'), -a.cross[0]!.size)
+  const after = perpsBook(fs, 'home', a)
+  assert.ok(after.asks[0]!.price > before)
+  assert.ok(after.u < 0)
+})

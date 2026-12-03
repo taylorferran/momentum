@@ -1,0 +1,26 @@
+[package]
+name = "swing"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.84"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "swing"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build", "feed/idl-build"]
+
+[dependencies]
+anchor-lang = { workspace = true }
+anchor-spl = { workspace = true }
+book = { path = "../../crates/book", package = "gameday-book" }
+feed = { path = "../feed", features = ["cpi"] }
+
+[lints.rust]
+unexpected_cfgs = "allow"

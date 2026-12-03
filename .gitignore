@@ -1,0 +1,20 @@
+node_modules
+.next
+.env
+.env.*
+!.env.example
+next-env.d.ts
+*.tsbuildinfo
+recordings
+.cache
+
+# Private notes
+CLAUDE.local.md
+
+# Solana contracts build output (program keypairs live in contracts/target/deploy: keep a copy)
+contracts/target
+
+# Signing keys, wherever they end up (oracle, keeper, house, admin)
+*-keypair.json
+id.json
+*.pem

@@ -1,0 +1,1203 @@
+//! Swing: 5-minute "win chance Up or Down" markets, run the way Polymarket's 5- and 15-minute
+//! crypto Up/Down markets are (docs/contracts.md §5).
+//!
+//! One market per window. Up and Down are SPL tokens minted by the market PDA; 1 Up + 1 Down is
+//! always backed by $1 in the vault. One book per market, priced as the Up price in cents; a Down
+//! order is the same book seen the other way round. A fill settles as a normal match, a mint or a
+//! merge. The taker is settled in the same instruction; makers are credited to their
+//! `SwingBalance` (passed as remaining accounts) and `claim` it later.
+use anchor_lang::prelude::*;
+use anchor_spl::token::{self, Burn, Mint, MintTo, Token, TokenAccount, Transfer};
+use book::{Book, BookError, MatchEnv, NewOrder, Order, OrderKind as BookKind, SelfTrade as BookSelfTrade, Side};
+use feed::Feed;
+
+declare_id!("H7VW6T8jsuyPAbmxYUwvZ1KAkCGCg5qtDehuCQ2AsSPT");
+
+/// Token base units per share (6 decimals).
+pub const UNIT: u64 = 1_000_000;
+/// Micro-USDC per cent per share.
+pub const CENT: u64 = 10_000;
+/// Recommended book size: 64 orders a side fits the account in 10 KB.
+pub const BOOK_CAPACITY: usize = 64;
+pub const BOOK_LEN: usize = book::account_len(BOOK_CAPACITY);
+/// A window's price must come from a Live sample at most this long after its start or end.
+pub const SAMPLE_WINDOW_S: i64 = 60;
+/// After this long past the end, an undecided market can always resolve 50/50.
+pub const INVALID_GRACE_S: i64 = 3_600;
+
+pub const KIND_PRICE: u8 = 0;
+pub const KIND_WORD: u8 = 1;
+
+pub const STATUS_TRADING: u8 = 0;
+pub const STATUS_UP: u8 = 1;
+pub const STATUS_DOWN: u8 = 2;
+pub const STATUS_HALF: u8 = 3;
+
+/// What a resting order is, stored in the book's tag.
+pub const TAG_BUY_UP: u32 = 0;
+pub const TAG_SELL_UP: u32 = 1;
+pub const TAG_BUY_DOWN: u32 = 2;
+pub const TAG_SELL_DOWN: u32 = 3;
+
+#[program]
+pub mod swing {
+    use super::*;
+
+    pub fn init_config(
+        ctx: Context<InitConfig>,
+        keeper: Pubkey,
+        resolver: Pubkey,
+        fee_rate_bps: u16,
+        window_s: u32,
+    ) -> Result<()> {
+        require!(window_s > 0 && fee_rate_bps <= 10_000, SwingError::BadParams);
+        let c = &mut ctx.accounts.config;
+        c.admin = ctx.accounts.admin.key();
+        c.keeper = keeper;
+        c.resolver = resolver;
+        c.mint = ctx.accounts.mint.key();
+        c.treasury = ctx.accounts.treasury.key();
+        c.feed_program = feed::ID;
+        c.fee_rate_bps = fee_rate_bps;
+        c.window_s = window_s;
+        c.paused = false;
+        c.bump = ctx.bumps.config;
+        Ok(())
+    }
+
+    pub fn set_config(
+        ctx: Context<AdminConfig>,
+        keeper: Pubkey,
+        resolver: Pubkey,
+        fee_rate_bps: u16,
+        paused: bool,
+    ) -> Result<()> {
+        require!(fee_rate_bps <= 10_000, SwingError::BadParams);
+        let c = &mut ctx.accounts.config;
+        c.keeper = keeper;
+        c.resolver = resolver;
+        c.fee_rate_bps = fee_rate_bps;
+        c.paused = paused;
+        Ok(())
+    }
+
+    /// Keeper: a price window on a Feed. The book account must already exist, owned by this
+    /// program, zeroed and rent exempt (the keeper creates it in the same transaction).
+    pub fn create_market(ctx: Context<CreateMarket>, start_ts: i64) -> Result<()> {
+        let c = &ctx.accounts.config;
+        require!(!c.paused, SwingError::Paused);
+        require!(ctx.accounts.feed.is_live(), SwingError::FeedNotLive);
+        let now = Clock::get()?.unix_timestamp;
+        require!(start_ts % c.window_s as i64 == 0 && start_ts > now, SwingError::BadWindow);
+        let key = ctx.accounts.market.key();
+        init_book(&ctx.accounts.book, key)?;
+        let m = &mut ctx.accounts.market;
+        m.kind = KIND_PRICE;
+        m.feed = ctx.accounts.feed.key();
+        m.start_ts = start_ts;
+        m.end_ts = start_ts + c.window_s as i64;
+        m.bump = ctx.bumps.market;
+        m.up_mint = ctx.accounts.up_mint.key();
+        m.down_mint = ctx.accounts.down_mint.key();
+        m.book = ctx.accounts.book.key();
+        m.status = STATUS_TRADING;
+        emit!(MarketCreated { market: key, kind: KIND_PRICE, feed: m.feed, word_hash: [0; 32], start_ts, end_ts: m.end_ts });
+        Ok(())
+    }
+
+    /// Keeper: "Will this word be said in the window?" Up reads as Yes, Down as No.
+    pub fn create_word_market(
+        ctx: Context<CreateWordMarket>,
+        start_ts: i64,
+        word_hash: [u8; 32],
+        source_id: [u8; 32],
+    ) -> Result<()> {
+        let c = &ctx.accounts.config;
+        require!(!c.paused, SwingError::Paused);
+        let now = Clock::get()?.unix_timestamp;
+        require!(start_ts % c.window_s as i64 == 0 && start_ts > now, SwingError::BadWindow);
+        let key = ctx.accounts.market.key();
+        init_book(&ctx.accounts.book, key)?;
+        let m = &mut ctx.accounts.market;
+        m.kind = KIND_WORD;
+        m.word_hash = word_hash;
+        m.source_id = source_id;
+        m.start_ts = start_ts;
+        m.end_ts = start_ts + c.window_s as i64;
+        m.bump = ctx.bumps.market;
+        m.up_mint = ctx.accounts.up_mint.key();
+        m.down_mint = ctx.accounts.down_mint.key();
+        m.book = ctx.accounts.book.key();
+        m.status = STATUS_TRADING;
+        emit!(MarketCreated { market: key, kind: KIND_WORD, feed: Pubkey::default(), word_hash, start_ts, end_ts: m.end_ts });
+        Ok(())
+    }
+
+    /// Keeper, in the same transaction as `create_market` or `create_word_market`: the vault and
+    /// the two escrows (split out to keep each instruction inside the stack limit).
+    pub fn create_market_vaults(ctx: Context<CreateMarketVaults>) -> Result<()> {
+        let m = &mut ctx.accounts.market;
+        require!(m.vault == Pubkey::default(), SwingError::BadParams);
+        m.vault = ctx.accounts.vault.key();
+        m.up_escrow = ctx.accounts.up_escrow.key();
+        m.down_escrow = ctx.accounts.down_escrow.key();
+        Ok(())
+    }
+
+    /// 1 gUSDC in, 1 Up and 1 Down out (in base units).
+    pub fn split(ctx: Context<SplitMerge>, amount: u64) -> Result<()> {
+        let m = &ctx.accounts.market;
+        require!(!ctx.accounts.config.paused, SwingError::Paused);
+        require!(m.status == STATUS_TRADING, SwingError::NotTrading);
+        let a = &ctx.accounts;
+        transfer_user(&a.token_program, &a.user_usdc, &a.vault, &a.user, amount)?;
+        mint_market(&a.token_program, m, &a.up_mint, &a.user_up, amount)?;
+        mint_market(&a.token_program, m, &a.down_mint, &a.user_down, amount)?;
+        emit!(SplitMerged { market: m.key(), user: a.user.key(), amount, split: true });
+        Ok(())
+    }
+
+    /// 1 Up and 1 Down in, 1 gUSDC out. Allowed at any time: a pair is always worth $1.
+    pub fn merge(ctx: Context<SplitMerge>, amount: u64) -> Result<()> {
+        let a = &ctx.accounts;
+        let m = &a.market;
+        burn_user(&a.token_program, &a.up_mint, &a.user_up, &a.user, amount)?;
+        burn_user(&a.token_program, &a.down_mint, &a.user_down, &a.user, amount)?;
+        transfer_market(&a.token_program, m, &a.vault, &a.user_usdc, amount)?;
+        emit!(SplitMerged { market: m.key(), user: a.user.key(), amount, split: false });
+        Ok(())
+    }
+
+    /// Buy or sell Up or Down. Makers hit by this order must have their `SwingBalance` in the
+    /// remaining accounts; matching stops at the first maker that isn't there.
+    pub fn place_order<'info>(ctx: Context<'_, '_, 'info, 'info, PlaceOrder<'info>>, args: PlaceOrderArgs) -> Result<()> {
+        let now = Clock::get()?;
+        let a = &ctx.accounts;
+        let m = &a.market;
+        require!(!a.config.paused, SwingError::Paused);
+        require!(m.status == STATUS_TRADING && now.unix_timestamp < m.end_ts, SwingError::NotTrading);
+        require!(args.shares > 0, SwingError::BadParams);
+
+        let market_order = args.kind == OrderType::Market;
+        let token_price = if market_order {
+            if args.action == Action::Buy { 99 } else { 1 }
+        } else {
+            args.price
+        };
+        require!((1..=99).contains(&token_price), SwingError::BadPrice);
+        let (side, book_price, tag) = match (args.action, args.outcome) {
+            (Action::Buy, Outcome::Up) => (Side::Bid, token_price as u32, TAG_BUY_UP),
+            (Action::Sell, Outcome::Up) => (Side::Ask, token_price as u32, TAG_SELL_UP),
+            (Action::Buy, Outcome::Down) => (Side::Ask, 100 - token_price as u32, TAG_BUY_DOWN),
+            (Action::Sell, Outcome::Down) => (Side::Bid, 100 - token_price as u32, TAG_SELL_DOWN),
+        };
+        let lots = args.shares;
+        let user = a.user.key();
+
+        // Escrow the whole order up front.
+        let esc = escrow_of(tag, book_price, lots)?;
+        match tag {
+            TAG_BUY_UP | TAG_BUY_DOWN => transfer_user(&a.token_program, &a.user_usdc, &a.vault, &a.user, esc.usdc)?,
+            TAG_SELL_UP => transfer_user(&a.token_program, &a.user_up, &a.up_escrow, &a.user, esc.up)?,
+            _ => transfer_user(&a.token_program, &a.user_down, &a.down_escrow, &a.user, esc.down)?,
+        }
+
+        // Makers' balances.
+        let mut makers: Vec<Account<'info, SwingBalance>> = Vec::new();
+        for ai in ctx.remaining_accounts.iter() {
+            let b: Account<'info, SwingBalance> = Account::try_from(ai)?;
+            require_keys_eq!(b.market, m.key(), SwingError::WrongMarket);
+            makers.push(b);
+        }
+        let owners: Vec<[u8; 32]> = makers.iter().map(|b| b.owner.to_bytes()).collect();
+
+        let order = NewOrder {
+            owner: user.to_bytes(),
+            side,
+            kind: args.kind.into(),
+            price: book_price,
+            lots,
+            min_fill_lots: args.min_fill_shares,
+            last_valid_slot: args.last_valid_slot,
+            match_limit: args.match_limit,
+            self_trade: args.self_trade.into(),
+            tag,
+        };
+        let result = {
+            let mut data = a.book.try_borrow_mut_data()?;
+            let mut bk = Book::load(&mut data).map_err(book_err)?;
+            require!(bk.market() == m.key().to_bytes(), SwingError::WrongMarket);
+            let mut env = Env { user: user.to_bytes(), owners: &owners };
+            bk.place(&order, now.slot, (1, 99), &mut env).map_err(book_err)?
+        };
+
+        // Settle the fills.
+        let mut t = TakerFlows::default();
+        let mut credits: Vec<([u8; 32], Escrow)> = Vec::new();
+        let mut credit = |owner: [u8; 32], e: Escrow| match credits.iter_mut().find(|(o, _)| *o == owner) {
+            Some((_, c)) => c.add(e),
+            None => credits.push((owner, e)),
+        };
+        let taker_is_bid = side == Side::Bid;
+        for f in &result.fills {
+            let p = f.price as u64;
+            let n = f.lots;
+            let (bid_tag, ask_tag) = if taker_is_bid { (tag, f.maker_tag) } else { (f.maker_tag, tag) };
+            let shares = n * UNIT;
+            let usdc = |c: u64| c * n * CENT;
+            match (bid_tag, ask_tag) {
+                (TAG_BUY_UP, TAG_SELL_UP) => {
+                    if taker_is_bid {
+                        t.up_out += shares;
+                        credit(f.maker, Escrow::usdc(usdc(p)));
+                    } else {
+                        t.usdc_out += usdc(p);
+                        credit(f.maker, Escrow::up(shares));
+                    }
+                }
+                (TAG_BUY_UP, TAG_BUY_DOWN) => {
+                    if taker_is_bid {
+                        t.mint_up += shares;
+                        t.mint_down_escrow += shares;
+                        credit(f.maker, Escrow::down(shares));
+                    } else {
+                        t.mint_down += shares;
+                        t.mint_up_escrow += shares;
+                        credit(f.maker, Escrow::up(shares));
+                    }
+                }
+                (TAG_SELL_DOWN, TAG_SELL_UP) => {
+                    t.burn_pairs += shares;
+                    if taker_is_bid {
+                        t.usdc_out += usdc(100 - p);
+                        credit(f.maker, Escrow::usdc(usdc(p)));
+                    } else {
+                        t.usdc_out += usdc(p);
+                        credit(f.maker, Escrow::usdc(usdc(100 - p)));
+                    }
+                }
+                (TAG_SELL_DOWN, TAG_BUY_DOWN) => {
+                    if taker_is_bid {
+                        t.usdc_out += usdc(100 - p);
+                        credit(f.maker, Escrow::down(shares));
+                    } else {
+                        t.down_out += shares;
+                        credit(f.maker, Escrow::usdc(usdc(100 - p)));
+                    }
+                }
+                _ => return err!(SwingError::BadParams),
+            }
+            // Price improvement goes back to a buying taker.
+            match tag {
+                TAG_BUY_UP => t.usdc_out += usdc(book_price as u64 - p),
+                TAG_BUY_DOWN => t.usdc_out += usdc(p - book_price as u64),
+                _ => {}
+            }
+            t.fee += taker_fee(n, p, a.config.fee_rate_bps);
+            emit!(Filled {
+                market: m.key(),
+                maker: Pubkey::new_from_array(f.maker),
+                taker: user,
+                maker_order_id: f.maker_order_id,
+                maker_tag: f.maker_tag,
+                taker_tag: tag,
+                up_price_cents: f.price as u8,
+                shares: n,
+            });
+        }
+        // Expired or self-trade-cancelled resting orders go back to their owners' balances.
+        for r in &result.removed {
+            credit(r.order.owner, escrow_of(r.order.tag, r.order.price, r.order.lots)?);
+        }
+        // The incoming order's unfilled, unrested part comes straight back.
+        let back = escrow_of(tag, book_price, result.cancelled_lots)?;
+        t.usdc_out += back.usdc;
+        t.up_out += back.up;
+        t.down_out += back.down;
+
+        // Apply maker credits.
+        for (owner, e) in credits {
+            if owner == user.to_bytes() {
+                ctx.accounts.balance.credit(e);
+            } else {
+                let i = owners.iter().position(|o| *o == owner).ok_or(SwingError::MissingMaker)?;
+                makers[i].credit(e);
+            }
+        }
+        for b in makers.iter() {
+            b.exit(&crate::ID)?;
+        }
+
+        let a = &ctx.accounts;
+        let m = &a.market;
+        let tp = &a.token_program;
+        if t.burn_pairs > 0 {
+            burn_market(tp, m, &a.up_mint, &a.up_escrow, t.burn_pairs)?;
+            burn_market(tp, m, &a.down_mint, &a.down_escrow, t.burn_pairs)?;
+        }
+        if t.mint_up > 0 {
+            mint_market(tp, m, &a.up_mint, &a.user_up, t.mint_up)?;
+        }
+        if t.mint_down > 0 {
+            mint_market(tp, m, &a.down_mint, &a.user_down, t.mint_down)?;
+        }
+        if t.mint_up_escrow > 0 {
+            mint_market(tp, m, &a.up_mint, &a.up_escrow, t.mint_up_escrow)?;
+        }
+        if t.mint_down_escrow > 0 {
+            mint_market(tp, m, &a.down_mint, &a.down_escrow, t.mint_down_escrow)?;
+        }
+        if t.up_out > 0 {
+            transfer_market(tp, m, &a.up_escrow, &a.user_up, t.up_out)?;
+        }
+        if t.down_out > 0 {
+            transfer_market(tp, m, &a.down_escrow, &a.user_down, t.down_out)?;
+        }
+        if t.usdc_out > 0 {
+            transfer_market(tp, m, &a.vault, &a.user_usdc, t.usdc_out)?;
+        }
+        if t.fee > 0 {
+            transfer_user(tp, &a.user_usdc, &a.treasury, &a.user, t.fee)?;
+        }
+
+        let market_key = m.key();
+        let b = &mut ctx.accounts.balance;
+        b.owner = user;
+        b.market = market_key;
+        b.bump = ctx.bumps.balance;
+        emit!(OrderPlaced {
+            market: market_key,
+            user,
+            order_id: result.posted.map(|o| o.order_id).unwrap_or(0),
+            tag,
+            up_price_cents: book_price as u8,
+            shares: lots,
+            filled: result.filled_lots,
+            rested: result.posted.map(|o| o.lots).unwrap_or(0),
+            fee: t.fee,
+        });
+        Ok(())
+    }
+
+    pub fn cancel_order(ctx: Context<Cancel>, order_id: u64) -> Result<()> {
+        let removed = {
+            let mut data = ctx.accounts.book.try_borrow_mut_data()?;
+            let mut bk = Book::load(&mut data).map_err(book_err)?;
+            bk.cancel(&ctx.accounts.user.key().to_bytes(), order_id).ok_or(SwingError::OrderNotFound)?
+        };
+        refund(&ctx.accounts, &[removed.order])
+    }
+
+    pub fn cancel_all(ctx: Context<Cancel>) -> Result<()> {
+        let removed: Vec<Order> = {
+            let mut data = ctx.accounts.book.try_borrow_mut_data()?;
+            let mut bk = Book::load(&mut data).map_err(book_err)?;
+            bk.cancel_all(&ctx.accounts.user.key().to_bytes()).into_iter().map(|r| r.order).collect()
+        };
+        refund(&ctx.accounts, &removed)
+    }
+
+    /// Pay out what fills credited to this wallet as a maker.
+    pub fn claim(ctx: Context<Claim>) -> Result<()> {
+        let a = &ctx.accounts;
+        let m = &a.market;
+        let (usdc, up, down) = (a.balance.usdc, a.balance.up, a.balance.down);
+        if usdc > 0 {
+            transfer_market(&a.token_program, m, &a.vault, &a.user_usdc, usdc)?;
+        }
+        if up > 0 {
+            transfer_market(&a.token_program, m, &a.up_escrow, &a.user_up, up)?;
+        }
+        if down > 0 {
+            transfer_market(&a.token_program, m, &a.down_escrow, &a.user_down, down)?;
+        }
+        let market_key = m.key();
+        let b = &mut ctx.accounts.balance;
+        b.usdc = 0;
+        b.up = 0;
+        b.down = 0;
+        emit!(Claimed { market: market_key, user: b.owner, usdc, up, down });
+        Ok(())
+    }
+
+    /// Anyone, after the start: the price to beat is the TWAP of the first Live sample at or
+    /// after the start (within 60 s).
+    pub fn record_beat(ctx: Context<Record>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let m = &mut ctx.accounts.market;
+        require!(m.kind == KIND_PRICE && m.status == STATUS_TRADING, SwingError::NotTrading);
+        require!(m.beat_ts == 0, SwingError::AlreadyRecorded);
+        require!(now >= m.start_ts, SwingError::TooEarly);
+        let s = ctx.accounts.feed.first_live_between(m.start_ts, SAMPLE_WINDOW_S).ok_or(SwingError::NoSample)?;
+        m.beat_ppm = s.twap_ppm;
+        m.beat_ts = s.publish_ts;
+        emit!(BeatRecorded { market: m.key(), beat_ppm: s.twap_ppm, ts: s.publish_ts });
+        Ok(())
+    }
+
+    /// Anyone, after the end: Up if the final TWAP is at least the price to beat (a tie is Up).
+    /// If the Feed went Final instead, its final price decides.
+    pub fn resolve(ctx: Context<Record>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let f = &ctx.accounts.feed;
+        let m = &mut ctx.accounts.market;
+        require!(m.kind == KIND_PRICE && m.status == STATUS_TRADING, SwingError::NotTrading);
+        require!(now >= m.end_ts, SwingError::TooEarly);
+        require!(m.beat_ts != 0, SwingError::NoBeat);
+        let (final_ppm, ts) = match f.first_live_between(m.end_ts, SAMPLE_WINDOW_S) {
+            Some(s) => (s.twap_ppm, s.publish_ts),
+            None if f.is_final() => (f.final_ppm, f.publish_ts),
+            None => return err!(SwingError::NoSample),
+        };
+        m.final_ppm = final_ppm;
+        m.final_ts = ts;
+        m.status = if final_ppm >= m.beat_ppm { STATUS_UP } else { STATUS_DOWN };
+        emit!(Resolved { market: m.key(), status: m.status, beat_ppm: m.beat_ppm, final_ppm });
+        Ok(())
+    }
+
+    /// Anyone: 50/50 when no Live price exists within 60 s of the start or the end (or, as a
+    /// backstop, an hour after the end with nothing decided).
+    pub fn resolve_invalid(ctx: Context<Record>) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let f = &ctx.accounts.feed;
+        let m = &mut ctx.accounts.market;
+        require!(m.status == STATUS_TRADING, SwingError::NotTrading);
+        let late = now > m.end_ts + INVALID_GRACE_S;
+        let missing = |target: i64| {
+            now > target + SAMPLE_WINDOW_S && f.covers(target) && f.first_live_between(target, SAMPLE_WINDOW_S).is_none()
+        };
+        let price_gap = m.kind == KIND_PRICE
+            && ((m.beat_ts == 0 && missing(m.start_ts)) || (now >= m.end_ts && !f.is_final() && missing(m.end_ts)));
+        require!(late || price_gap, SwingError::NotInvalid);
+        m.status = STATUS_HALF;
+        emit!(Resolved { market: m.key(), status: STATUS_HALF, beat_ppm: m.beat_ppm, final_ppm: 0 });
+        Ok(())
+    }
+
+    /// Resolver (the oracle): settle a word window. `proof_hash` is the hash of the transcript
+    /// line that said it, checkable against Mentioned's resolution proof.
+    pub fn resolve_word(ctx: Context<ResolveWord>, said: bool, proof_hash: [u8; 32]) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let m = &mut ctx.accounts.market;
+        require!(m.kind == KIND_WORD && m.status == STATUS_TRADING, SwingError::NotTrading);
+        require!(now >= m.end_ts, SwingError::TooEarly);
+        m.status = if said { STATUS_UP } else { STATUS_DOWN };
+        m.proof_hash = proof_hash;
+        emit!(Resolved { market: m.key(), status: m.status, beat_ppm: 0, final_ppm: if said { 1_000_000 } else { 0 } });
+        Ok(())
+    }
+
+    /// Burn resolved tokens for $1, $0 or 50c each.
+    pub fn redeem(ctx: Context<SplitMerge>, up_amount: u64, down_amount: u64) -> Result<()> {
+        let a = &ctx.accounts;
+        let m = &a.market;
+        let (up_num, down_num) = match m.status {
+            STATUS_UP => (2, 0),
+            STATUS_DOWN => (0, 2),
+            STATUS_HALF => (1, 1),
+            _ => return err!(SwingError::NotResolved),
+        };
+        if up_amount > 0 {
+            burn_user(&a.token_program, &a.up_mint, &a.user_up, &a.user, up_amount)?;
+        }
+        if down_amount > 0 {
+            burn_user(&a.token_program, &a.down_mint, &a.user_down, &a.user, down_amount)?;
+        }
+        let pay = (up_amount as u128 * up_num + down_amount as u128 * down_num) / 2;
+        let pay = u64::try_from(pay).map_err(|_| SwingError::Overflow)?;
+        if pay > 0 {
+            transfer_market(&a.token_program, m, &a.vault, &a.user_usdc, pay)?;
+        }
+        emit!(Redeemed { market: m.key(), user: a.user.key(), up_amount, down_amount, paid: pay });
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Helpers
+
+struct Env<'a> {
+    user: [u8; 32],
+    owners: &'a [[u8; 32]],
+}
+
+impl MatchEnv for Env<'_> {
+    fn can_touch(&mut self, o: &Order) -> bool {
+        o.owner == self.user || self.owners.contains(&o.owner)
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+pub struct Escrow {
+    pub usdc: u64,
+    pub up: u64,
+    pub down: u64,
+}
+
+impl Escrow {
+    fn usdc(v: u64) -> Self {
+        Escrow { usdc: v, ..Default::default() }
+    }
+    fn up(v: u64) -> Self {
+        Escrow { up: v, ..Default::default() }
+    }
+    fn down(v: u64) -> Self {
+        Escrow { down: v, ..Default::default() }
+    }
+    fn add(&mut self, e: Escrow) {
+        self.usdc += e.usdc;
+        self.up += e.up;
+        self.down += e.down;
+    }
+}
+
+/// What a resting order of `lots` at book price `price` holds in escrow.
+pub fn escrow_of(tag: u32, price: u32, lots: u64) -> Result<Escrow> {
+    let p = price as u64;
+    Ok(match tag {
+        TAG_BUY_UP => Escrow::usdc(lots.checked_mul(p * CENT).ok_or(SwingError::Overflow)?),
+        TAG_BUY_DOWN => Escrow::usdc(lots.checked_mul((100 - p) * CENT).ok_or(SwingError::Overflow)?),
+        TAG_SELL_UP => Escrow::up(lots.checked_mul(UNIT).ok_or(SwingError::Overflow)?),
+        TAG_SELL_DOWN => Escrow::down(lots.checked_mul(UNIT).ok_or(SwingError::Overflow)?),
+        _ => return err!(SwingError::BadParams),
+    })
+}
+
+/// Polymarket's taker fee: `shares * rate * p * (1 - p)`, in micro-USDC, rounded up.
+pub fn taker_fee(shares: u64, price_cents: u64, fee_rate_bps: u16) -> u64 {
+    let num = shares as u128 * fee_rate_bps as u128 * price_cents as u128 * (100 - price_cents) as u128;
+    num.div_ceil(100) as u64
+}
+
+#[derive(Default)]
+struct TakerFlows {
+    usdc_out: u64,
+    up_out: u64,
+    down_out: u64,
+    mint_up: u64,
+    mint_down: u64,
+    mint_up_escrow: u64,
+    mint_down_escrow: u64,
+    burn_pairs: u64,
+    fee: u64,
+}
+
+fn init_book(book: &UncheckedAccount, market: Pubkey) -> Result<()> {
+    require_keys_eq!(*book.owner, crate::ID, SwingError::BadBook);
+    require!(Rent::get()?.is_exempt(book.lamports(), book.data_len()), SwingError::BadBook);
+    let mut data = book.try_borrow_mut_data()?;
+    Book::init(&mut data, market.to_bytes()).map_err(book_err)?;
+    Ok(())
+}
+
+fn refund<'info>(a: &Cancel<'info>, removed: &[Order]) -> Result<()> {
+    let mut e = Escrow::default();
+    for o in removed {
+        e.add(escrow_of(o.tag, o.price, o.lots)?);
+    }
+    let m = &a.market;
+    if e.usdc > 0 {
+        transfer_market(&a.token_program, m, &a.vault, &a.user_usdc, e.usdc)?;
+    }
+    if e.up > 0 {
+        transfer_market(&a.token_program, m, &a.up_escrow, &a.user_up, e.up)?;
+    }
+    if e.down > 0 {
+        transfer_market(&a.token_program, m, &a.down_escrow, &a.user_down, e.down)?;
+    }
+    for o in removed {
+        emit!(OrderCancelled { market: m.key(), user: a.user.key(), order_id: o.order_id, shares: o.lots });
+    }
+    Ok(())
+}
+
+fn with_market_seeds<R>(m: &SwingMarket, f: impl FnOnce(&[&[u8]]) -> R) -> R {
+    let ts = m.start_ts.to_le_bytes();
+    let bump = [m.bump];
+    if m.kind == KIND_WORD {
+        f(&[b"word", m.word_hash.as_ref(), &ts, &bump])
+    } else {
+        f(&[b"market", m.feed.as_ref(), &ts, &bump])
+    }
+}
+
+fn transfer_user<'info>(
+    tp: &Program<'info, Token>,
+    from: &Account<'info, TokenAccount>,
+    to: &Account<'info, TokenAccount>,
+    user: &Signer<'info>,
+    amount: u64,
+) -> Result<()> {
+    if amount == 0 {
+        return Ok(());
+    }
+    token::transfer(
+        CpiContext::new(
+            tp.to_account_info(),
+            Transfer { from: from.to_account_info(), to: to.to_account_info(), authority: user.to_account_info() },
+        ),
+        amount,
+    )
+}
+
+fn transfer_market<'info>(
+    tp: &Program<'info, Token>,
+    m: &Account<'info, SwingMarket>,
+    from: &Account<'info, TokenAccount>,
+    to: &Account<'info, TokenAccount>,
+    amount: u64,
+) -> Result<()> {
+    with_market_seeds(m, |seeds| {
+        token::transfer(
+            CpiContext::new_with_signer(
+                tp.to_account_info(),
+                Transfer { from: from.to_account_info(), to: to.to_account_info(), authority: m.to_account_info() },
+                &[seeds],
+            ),
+            amount,
+        )
+    })
+}
+
+fn mint_market<'info>(
+    tp: &Program<'info, Token>,
+    m: &Account<'info, SwingMarket>,
+    mint: &Account<'info, Mint>,
+    to: &Account<'info, TokenAccount>,
+    amount: u64,
+) -> Result<()> {
+    with_market_seeds(m, |seeds| {
+        token::mint_to(
+            CpiContext::new_with_signer(
+                tp.to_account_info(),
+                MintTo { mint: mint.to_account_info(), to: to.to_account_info(), authority: m.to_account_info() },
+                &[seeds],
+            ),
+            amount,
+        )
+    })
+}
+
+fn burn_market<'info>(
+    tp: &Program<'info, Token>,
+    m: &Account<'info, SwingMarket>,
+    mint: &Account<'info, Mint>,
+    from: &Account<'info, TokenAccount>,
+    amount: u64,
+) -> Result<()> {
+    with_market_seeds(m, |seeds| {
+        token::burn(
+            CpiContext::new_with_signer(
+                tp.to_account_info(),
+                Burn { mint: mint.to_account_info(), from: from.to_account_info(), authority: m.to_account_info() },
+                &[seeds],
+            ),
+            amount,
+        )
+    })
+}
+
+fn burn_user<'info>(
+    tp: &Program<'info, Token>,
+    mint: &Account<'info, Mint>,
+    from: &Account<'info, TokenAccount>,
+    user: &Signer<'info>,
+    amount: u64,
+) -> Result<()> {
+    if amount == 0 {
+        return Ok(());
+    }
+    token::burn(
+        CpiContext::new(
+            tp.to_account_info(),
+            Burn { mint: mint.to_account_info(), from: from.to_account_info(), authority: user.to_account_info() },
+        ),
+        amount,
+    )
+}
+
+fn book_err(e: BookError) -> Error {
+    match e {
+        BookError::BadAccount | BookError::AlreadyInitialized => SwingError::BadBook,
+        BookError::BookFull => SwingError::BookFull,
+        BookError::TooManyOrders => SwingError::TooManyOrders,
+        BookError::PostOnlyWouldCross => SwingError::PostOnlyWouldCross,
+        BookError::FillOrKillNotFilled => SwingError::FillOrKillNotFilled,
+        BookError::SelfTradeAbort => SwingError::SelfTrade,
+        BookError::ZeroSize | BookError::BadPrice => SwingError::BadPrice,
+    }
+    .into()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Instruction arguments
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Action {
+    Buy,
+    Sell,
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Outcome {
+    Up,
+    Down,
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OrderType {
+    Limit,
+    PostOnly,
+    ImmediateOrCancel,
+    FillOrKill,
+    Market,
+}
+
+impl From<OrderType> for BookKind {
+    fn from(k: OrderType) -> Self {
+        match k {
+            OrderType::Limit => BookKind::Limit,
+            OrderType::PostOnly => BookKind::PostOnly,
+            OrderType::ImmediateOrCancel => BookKind::ImmediateOrCancel,
+            OrderType::FillOrKill => BookKind::FillOrKill,
+            OrderType::Market => BookKind::Market,
+        }
+    }
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SelfTradeMode {
+    Abort,
+    CancelProvide,
+    DecrementTake,
+}
+
+impl From<SelfTradeMode> for BookSelfTrade {
+    fn from(s: SelfTradeMode) -> Self {
+        match s {
+            SelfTradeMode::Abort => BookSelfTrade::Abort,
+            SelfTradeMode::CancelProvide => BookSelfTrade::CancelProvide,
+            SelfTradeMode::DecrementTake => BookSelfTrade::DecrementTake,
+        }
+    }
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug)]
+pub struct PlaceOrderArgs {
+    pub action: Action,
+    pub outcome: Outcome,
+    /// The token's own price in cents, 1..=99. Ignored for Market.
+    pub price: u8,
+    pub shares: u64,
+    pub kind: OrderType,
+    /// FillOrKill: the least that must fill (0 = all).
+    pub min_fill_shares: u64,
+    /// 0 = no expiry.
+    pub last_valid_slot: u64,
+    /// 0 = no cap.
+    pub match_limit: u32,
+    pub self_trade: SelfTradeMode,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Accounts
+
+#[account]
+#[derive(InitSpace)]
+pub struct SwingConfig {
+    pub admin: Pubkey,
+    pub keeper: Pubkey,
+    /// Resolves word windows (the oracle key).
+    pub resolver: Pubkey,
+    pub mint: Pubkey,
+    pub treasury: Pubkey,
+    pub feed_program: Pubkey,
+    pub fee_rate_bps: u16,
+    pub window_s: u32,
+    pub paused: bool,
+    pub bump: u8,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct SwingMarket {
+    pub kind: u8,
+    pub feed: Pubkey,
+    pub word_hash: [u8; 32],
+    /// The Mentioned market a word window comes from.
+    pub source_id: [u8; 32],
+    pub start_ts: i64,
+    pub end_ts: i64,
+    pub up_mint: Pubkey,
+    pub down_mint: Pubkey,
+    pub vault: Pubkey,
+    pub up_escrow: Pubkey,
+    pub down_escrow: Pubkey,
+    pub book: Pubkey,
+    pub beat_ppm: u32,
+    /// publish_ts of the sample the price to beat came from; 0 until recorded.
+    pub beat_ts: i64,
+    pub final_ppm: u32,
+    pub final_ts: i64,
+    pub status: u8,
+    pub proof_hash: [u8; 32],
+    pub bump: u8,
+}
+
+/// What fills have credited to one wallet as a maker in one market.
+#[account]
+#[derive(InitSpace)]
+pub struct SwingBalance {
+    pub owner: Pubkey,
+    pub market: Pubkey,
+    pub usdc: u64,
+    pub up: u64,
+    pub down: u64,
+    pub bump: u8,
+}
+
+impl SwingBalance {
+    fn credit(&mut self, e: Escrow) {
+        self.usdc += e.usdc;
+        self.up += e.up;
+        self.down += e.down;
+    }
+}
+
+#[derive(Accounts)]
+pub struct InitConfig<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(init, payer = admin, space = 8 + SwingConfig::INIT_SPACE, seeds = [b"config"], bump)]
+    pub config: Account<'info, SwingConfig>,
+    pub mint: Account<'info, Mint>,
+    #[account(token::mint = mint)]
+    pub treasury: Account<'info, TokenAccount>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct AdminConfig<'info> {
+    pub admin: Signer<'info>,
+    #[account(mut, seeds = [b"config"], bump = config.bump, has_one = admin)]
+    pub config: Account<'info, SwingConfig>,
+}
+
+#[derive(Accounts)]
+#[instruction(start_ts: i64)]
+pub struct CreateMarket<'info> {
+    #[account(mut)]
+    pub keeper: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = keeper, has_one = mint)]
+    pub config: Box<Account<'info, SwingConfig>>,
+    pub feed: Box<Account<'info, Feed>>,
+    #[account(
+        init, payer = keeper, space = 8 + SwingMarket::INIT_SPACE,
+        seeds = [b"market", feed.key().as_ref(), &start_ts.to_le_bytes()], bump,
+    )]
+    pub market: Box<Account<'info, SwingMarket>>,
+    #[account(init, payer = keeper, seeds = [b"up", market.key().as_ref()], bump, mint::decimals = 6, mint::authority = market)]
+    pub up_mint: Box<Account<'info, Mint>>,
+    #[account(init, payer = keeper, seeds = [b"down", market.key().as_ref()], bump, mint::decimals = 6, mint::authority = market)]
+    pub down_mint: Box<Account<'info, Mint>>,
+    pub mint: Box<Account<'info, Mint>>,
+    /// CHECK: a zeroed account owned by this program; checked and initialised in the handler.
+    #[account(mut)]
+    pub book: UncheckedAccount<'info>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(start_ts: i64, word_hash: [u8; 32])]
+pub struct CreateWordMarket<'info> {
+    #[account(mut)]
+    pub keeper: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = keeper, has_one = mint)]
+    pub config: Box<Account<'info, SwingConfig>>,
+    #[account(
+        init, payer = keeper, space = 8 + SwingMarket::INIT_SPACE,
+        seeds = [b"word", word_hash.as_ref(), &start_ts.to_le_bytes()], bump,
+    )]
+    pub market: Box<Account<'info, SwingMarket>>,
+    #[account(init, payer = keeper, seeds = [b"up", market.key().as_ref()], bump, mint::decimals = 6, mint::authority = market)]
+    pub up_mint: Box<Account<'info, Mint>>,
+    #[account(init, payer = keeper, seeds = [b"down", market.key().as_ref()], bump, mint::decimals = 6, mint::authority = market)]
+    pub down_mint: Box<Account<'info, Mint>>,
+    pub mint: Box<Account<'info, Mint>>,
+    /// CHECK: a zeroed account owned by this program; checked and initialised in the handler.
+    #[account(mut)]
+    pub book: UncheckedAccount<'info>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct CreateMarketVaults<'info> {
+    #[account(mut)]
+    pub keeper: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = keeper, has_one = mint)]
+    pub config: Box<Account<'info, SwingConfig>>,
+    #[account(mut, has_one = up_mint, has_one = down_mint)]
+    pub market: Box<Account<'info, SwingMarket>>,
+    pub up_mint: Box<Account<'info, Mint>>,
+    pub down_mint: Box<Account<'info, Mint>>,
+    #[account(init, payer = keeper, seeds = [b"vault", market.key().as_ref()], bump, token::mint = mint, token::authority = market)]
+    pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(init, payer = keeper, seeds = [b"up_escrow", market.key().as_ref()], bump, token::mint = up_mint, token::authority = market)]
+    pub up_escrow: Box<Account<'info, TokenAccount>>,
+    #[account(init, payer = keeper, seeds = [b"down_escrow", market.key().as_ref()], bump, token::mint = down_mint, token::authority = market)]
+    pub down_escrow: Box<Account<'info, TokenAccount>>,
+    pub mint: Box<Account<'info, Mint>>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct SplitMerge<'info> {
+    pub user: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Box<Account<'info, SwingConfig>>,
+    #[account(has_one = up_mint, has_one = down_mint, has_one = vault)]
+    pub market: Box<Account<'info, SwingMarket>>,
+    #[account(mut)]
+    pub up_mint: Box<Account<'info, Mint>>,
+    #[account(mut)]
+    pub down_mint: Box<Account<'info, Mint>>,
+    #[account(mut)]
+    pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = config.mint, token::authority = user)]
+    pub user_usdc: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = up_mint, token::authority = user)]
+    pub user_up: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = down_mint, token::authority = user)]
+    pub user_down: Box<Account<'info, TokenAccount>>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct PlaceOrder<'info> {
+    #[account(mut)]
+    pub user: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = treasury)]
+    pub config: Box<Account<'info, SwingConfig>>,
+    #[account(has_one = up_mint, has_one = down_mint, has_one = vault, has_one = up_escrow, has_one = down_escrow, has_one = book)]
+    pub market: Box<Account<'info, SwingMarket>>,
+    /// CHECK: the market's book, checked by `has_one` and the book's own header.
+    #[account(mut)]
+    pub book: UncheckedAccount<'info>,
+    #[account(mut)]
+    pub up_mint: Box<Account<'info, Mint>>,
+    #[account(mut)]
+    pub down_mint: Box<Account<'info, Mint>>,
+    #[account(mut)]
+    pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub up_escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub down_escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = config.mint, token::authority = user)]
+    pub user_usdc: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = up_mint, token::authority = user)]
+    pub user_up: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = down_mint, token::authority = user)]
+    pub user_down: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub treasury: Box<Account<'info, TokenAccount>>,
+    #[account(
+        init_if_needed, payer = user, space = 8 + SwingBalance::INIT_SPACE,
+        seeds = [b"balance", market.key().as_ref(), user.key().as_ref()], bump,
+    )]
+    pub balance: Box<Account<'info, SwingBalance>>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct Cancel<'info> {
+    pub user: Signer<'info>,
+    #[account(has_one = vault, has_one = up_escrow, has_one = down_escrow, has_one = book)]
+    pub market: Box<Account<'info, SwingMarket>>,
+    /// CHECK: the market's book, checked by `has_one`.
+    #[account(mut)]
+    pub book: UncheckedAccount<'info>,
+    #[account(mut)]
+    pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub up_escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub down_escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = vault.mint, token::authority = user)]
+    pub user_usdc: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = market.up_mint, token::authority = user)]
+    pub user_up: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = market.down_mint, token::authority = user)]
+    pub user_down: Box<Account<'info, TokenAccount>>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct Claim<'info> {
+    pub user: Signer<'info>,
+    #[account(has_one = vault, has_one = up_escrow, has_one = down_escrow)]
+    pub market: Box<Account<'info, SwingMarket>>,
+    #[account(mut, seeds = [b"balance", market.key().as_ref(), user.key().as_ref()], bump = balance.bump)]
+    pub balance: Box<Account<'info, SwingBalance>>,
+    #[account(mut)]
+    pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub up_escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub down_escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = vault.mint, token::authority = user)]
+    pub user_usdc: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = market.up_mint, token::authority = user)]
+    pub user_up: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = market.down_mint, token::authority = user)]
+    pub user_down: Box<Account<'info, TokenAccount>>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct Record<'info> {
+    #[account(mut, has_one = feed)]
+    pub market: Box<Account<'info, SwingMarket>>,
+    pub feed: Box<Account<'info, Feed>>,
+}
+
+#[derive(Accounts)]
+pub struct ResolveWord<'info> {
+    pub resolver: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = resolver)]
+    pub config: Box<Account<'info, SwingConfig>>,
+    #[account(mut)]
+    pub market: Box<Account<'info, SwingMarket>>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Events and errors
+
+#[event]
+pub struct MarketCreated {
+    pub market: Pubkey,
+    pub kind: u8,
+    pub feed: Pubkey,
+    pub word_hash: [u8; 32],
+    pub start_ts: i64,
+    pub end_ts: i64,
+}
+#[event]
+pub struct SplitMerged {
+    pub market: Pubkey,
+    pub user: Pubkey,
+    pub amount: u64,
+    pub split: bool,
+}
+#[event]
+pub struct OrderPlaced {
+    pub market: Pubkey,
+    pub user: Pubkey,
+    pub order_id: u64,
+    pub tag: u32,
+    pub up_price_cents: u8,
+    pub shares: u64,
+    pub filled: u64,
+    pub rested: u64,
+    pub fee: u64,
+}
+#[event]
+pub struct Filled {
+    pub market: Pubkey,
+    pub maker: Pubkey,
+    pub taker: Pubkey,
+    pub maker_order_id: u64,
+    pub maker_tag: u32,
+    pub taker_tag: u32,
+    pub up_price_cents: u8,
+    pub shares: u64,
+}
+#[event]
+pub struct OrderCancelled {
+    pub market: Pubkey,
+    pub user: Pubkey,
+    pub order_id: u64,
+    pub shares: u64,
+}
+#[event]
+pub struct Claimed {
+    pub market: Pubkey,
+    pub user: Pubkey,
+    pub usdc: u64,
+    pub up: u64,
+    pub down: u64,
+}
+#[event]
+pub struct BeatRecorded {
+    pub market: Pubkey,
+    pub beat_ppm: u32,
+    pub ts: i64,
+}
+#[event]
+pub struct Resolved {
+    pub market: Pubkey,
+    pub status: u8,
+    pub beat_ppm: u32,
+    pub final_ppm: u32,
+}
+#[event]
+pub struct Redeemed {
+    pub market: Pubkey,
+    pub user: Pubkey,
+    pub up_amount: u64,
+    pub down_amount: u64,
+    pub paid: u64,
+}
+
+#[error_code]
+pub enum SwingError {
+    #[msg("Bad parameters")]
+    BadParams,
+    #[msg("Paused")]
+    Paused,
+    #[msg("The Feed is not Live")]
+    FeedNotLive,
+    #[msg("start_ts must be aligned to the window and in the future")]
+    BadWindow,
+    #[msg("The market is not trading")]
+    NotTrading,
+    #[msg("Price must be 1 to 99 cents")]
+    BadPrice,
+    #[msg("Book account is not valid")]
+    BadBook,
+    #[msg("Book is full")]
+    BookFull,
+    #[msg("At most 64 resting orders per side per trader")]
+    TooManyOrders,
+    #[msg("Post-only order would cross")]
+    PostOnlyWouldCross,
+    #[msg("Fill-or-kill could not fill its minimum")]
+    FillOrKillNotFilled,
+    #[msg("Order would trade with itself")]
+    SelfTrade,
+    #[msg("Account belongs to another market")]
+    WrongMarket,
+    #[msg("A maker's balance account is missing")]
+    MissingMaker,
+    #[msg("Order not found")]
+    OrderNotFound,
+    #[msg("Price to beat already recorded")]
+    AlreadyRecorded,
+    #[msg("Too early")]
+    TooEarly,
+    #[msg("No Live sample in the window")]
+    NoSample,
+    #[msg("Price to beat not recorded")]
+    NoBeat,
+    #[msg("Market can't be resolved 50/50 yet")]
+    NotInvalid,
+    #[msg("Market not resolved")]
+    NotResolved,
+    #[msg("Arithmetic overflow")]
+    Overflow,
+}
