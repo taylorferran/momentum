@@ -163,7 +163,7 @@ function TradeForm({ market, initialSide, onClose, frame, header }: {
       <div role="group" aria-label="Side" className="mt-4 flex items-baseline gap-4">
         {(['yes', 'no'] as const).map((s) => (
           <button key={s} onClick={() => setSide(s)} aria-pressed={side === s}
-            className={clsx('text-[24px] tracking-tight tabular-nums transition-colors', side === s ? (s === 'yes' ? 'text-yes' : 'text-no') : 'text-[#a3a3a8] hover:text-second')}>
+            className={clsx('text-[24px] tracking-tight tabular-nums transition-colors', side === s ? (s === 'yes' ? 'text-yes' : 'text-no') : 'text-dim hover:text-second')}>
             {s === 'yes' ? 'Yes' : 'No'} <span className="text-[17px]">{cents(s === 'yes' ? market.yesPrice : market.noPrice)}</span>
           </button>
         ))}

@@ -28,6 +28,8 @@ pub const FUNDING_EVERY_S: i64 = 3_600;
 /// A liquidation step takes at most 10% of the depth within 5 cents of the mark.
 pub const LIQ_DEPTH_TICKS: u32 = 50;
 pub const TP_SLIPPAGE_PPM: u32 = 2_500;
+/// The Swing program: its markets may draw on a trading account (`swing_pay`) for a Swing order.
+pub const SWING_PROGRAM: Pubkey = anchor_lang::solana_program::pubkey!("H7VW6T8jsuyPAbmxYUwvZ1KAkCGCg5qtDehuCQ2AsSPT");
 pub const SL_SLIPPAGE_PPM: u32 = 100_000;
 
 #[program]
@@ -116,6 +118,21 @@ pub mod perps {
         Ok(())
     }
 
+    /// The cross account's owner or its trading key: open an isolated account (Lock profit) traded
+    /// by the same key. `payer` funds the rent (a fee payer such as Kora, so the trader needs no SOL).
+    pub fn create_isolated(ctx: Context<CreateIsolated>, subaccount: u8) -> Result<()> {
+        require!(subaccount > 0, PerpsError::BadParams);
+        let cross = &ctx.accounts.cross;
+        let (authority, position_authority, portfolio) = (cross.authority, cross.position_authority, cross.portfolio);
+        let t = &mut ctx.accounts.isolated;
+        t.authority = authority;
+        t.position_authority = position_authority;
+        t.portfolio = portfolio;
+        t.subaccount = subaccount;
+        t.bump = ctx.bumps.isolated;
+        Ok(())
+    }
+
     pub fn delegate(ctx: Context<Owner>, position_authority: Pubkey) -> Result<()> {
         ctx.accounts.trader.position_authority = position_authority;
         Ok(())
@@ -147,6 +164,38 @@ pub mod perps {
         let a = &ctx.accounts;
         vault_out(&a.config, &a.vault, &a.user_usdc, &a.token_program, amount)?;
         emit!(CollateralMoved { trader: key, amount: -(amount as i64), kind: 1 });
+        Ok(())
+    }
+
+    /// Anyone: add collateral to any trading account. Swing pays sale proceeds and winnings this way.
+    pub fn deposit_to(ctx: Context<DepositTo>, amount: u64) -> Result<()> {
+        let a = &ctx.accounts;
+        token::transfer(
+            CpiContext::new(
+                a.token_program.to_account_info(),
+                Transfer { from: a.source.to_account_info(), to: a.vault.to_account_info(), authority: a.depositor.to_account_info() },
+            ),
+            amount,
+        )?;
+        let t = &mut ctx.accounts.trader;
+        t.collateral = t.collateral.checked_add(amount as i64).ok_or(PerpsError::Overflow)?;
+        emit!(CollateralMoved { trader: t.key(), amount: amount as i64, kind: 4 });
+        Ok(())
+    }
+
+    /// Swing, by CPI only: pay for a Swing order from a cross account. The Swing market signs (only
+    /// the Swing program can make it sign) and the money goes to a token account it owns; the
+    /// account's owner or trading key signs too. Must leave the account Safe (tier 0).
+    pub fn swing_pay(ctx: Context<SwingPay>, amount: u64) -> Result<()> {
+        let tiers = ctx.accounts.config.tiers();
+        let t = &mut ctx.accounts.trader;
+        t.collateral = t.collateral.checked_sub(amount as i64).ok_or(PerpsError::Overflow)?;
+        require!(t.collateral >= 0, PerpsError::InsufficientCollateral);
+        require!(t.health(&tiers, &Pubkey::default(), 0, 0).tier() == 0, PerpsError::InsufficientMargin);
+        let key = t.key();
+        let a = &ctx.accounts;
+        vault_out(&a.config, &a.vault, &a.dest, &a.token_program, amount)?;
+        emit!(CollateralMoved { trader: key, amount: -(amount as i64), kind: 5 });
         Ok(())
     }
 
@@ -1406,14 +1455,68 @@ pub struct WithdrawFees<'info> {
 #[derive(Accounts)]
 #[instruction(portfolio: u8, subaccount: u8)]
 pub struct CreateTrader<'info> {
-    #[account(mut)]
     pub authority: Signer<'info>,
+    /// Funds the rent: the owner, or a fee payer such as Kora.
+    #[account(mut)]
+    pub payer: Signer<'info>,
     #[account(
-        init, payer = authority, space = 8 + Trader::INIT_SPACE,
+        init, payer = payer, space = 8 + Trader::INIT_SPACE,
         seeds = [b"trader", authority.key().as_ref(), &[portfolio], &[subaccount]], bump,
     )]
     pub trader: Box<Account<'info, Trader>>,
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(subaccount: u8)]
+pub struct CreateIsolated<'info> {
+    #[account(constraint = signer.key() == cross.authority || signer.key() == cross.position_authority @ PerpsError::Unauthorized)]
+    pub signer: Signer<'info>,
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(constraint = cross.subaccount == 0 @ PerpsError::BadParams)]
+    pub cross: Box<Account<'info, Trader>>,
+    #[account(
+        init, payer = payer, space = 8 + Trader::INIT_SPACE,
+        seeds = [b"trader", cross.authority.as_ref(), &[cross.portfolio], &[subaccount]], bump,
+    )]
+    pub isolated: Box<Account<'info, Trader>>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct DepositTo<'info> {
+    pub depositor: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = vault)]
+    pub config: Box<Account<'info, PerpsConfig>>,
+    #[account(mut)]
+    pub trader: Box<Account<'info, Trader>>,
+    #[account(mut)]
+    pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = config.mint, token::authority = depositor)]
+    pub source: Box<Account<'info, TokenAccount>>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+pub struct SwingPay<'info> {
+    pub actor: Signer<'info>,
+    /// CHECK: a Swing market. It can only sign through the Swing program, so its signature proves
+    /// the call came from there.
+    #[account(signer, owner = SWING_PROGRAM @ PerpsError::Unauthorized)]
+    pub swing_market: UncheckedAccount<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = vault)]
+    pub config: Box<Account<'info, PerpsConfig>>,
+    #[account(
+        mut,
+        constraint = trader.subaccount == 0 && (actor.key() == trader.authority || actor.key() == trader.position_authority) @ PerpsError::Unauthorized,
+    )]
+    pub trader: Box<Account<'info, Trader>>,
+    #[account(mut)]
+    pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(mut, token::mint = config.mint, token::authority = swing_market)]
+    pub dest: Box<Account<'info, TokenAccount>>,
+    pub token_program: Program<'info, Token>,
 }
 
 #[derive(Accounts)]
@@ -1439,13 +1542,19 @@ pub struct Funds<'info> {
 
 #[derive(Accounts)]
 pub struct FundIsolated<'info> {
+    /// The owner or the cross account's trading key: the money only moves between the owner's accounts.
     pub authority: Signer<'info>,
     #[account(seeds = [b"config"], bump = config.bump)]
     pub config: Box<Account<'info, PerpsConfig>>,
-    #[account(mut, has_one = authority, constraint = cross.subaccount == 0 @ PerpsError::BadParams)]
+    #[account(
+        mut,
+        constraint = authority.key() == cross.authority || authority.key() == cross.position_authority @ PerpsError::Unauthorized,
+        constraint = cross.subaccount == 0 @ PerpsError::BadParams,
+    )]
     pub cross: Box<Account<'info, Trader>>,
     #[account(
-        mut, has_one = authority,
+        mut,
+        constraint = isolated.authority == cross.authority @ PerpsError::Unauthorized,
         constraint = isolated.subaccount > 0 && isolated.portfolio == cross.portfolio @ PerpsError::BadParams,
     )]
     pub isolated: Box<Account<'info, Trader>>,
@@ -1480,7 +1589,8 @@ pub struct Trade<'info> {
     pub book: UncheckedAccount<'info>,
     #[account(mut)]
     pub splines: AccountLoader<'info, Splines>,
-    #[account(mut, constraint = trader.position_authority == signer.key() @ PerpsError::Unauthorized)]
+    /// The owner, or the key the owner handed trading to (a one-tap session key): either may trade.
+    #[account(mut, constraint = trader.position_authority == signer.key() || trader.authority == signer.key() @ PerpsError::Unauthorized)]
     pub trader: Box<Account<'info, Trader>>,
 }
 

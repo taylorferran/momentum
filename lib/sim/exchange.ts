@@ -1,7 +1,7 @@
 // The Swing and Perps programs, simulated in the browser against the house's
 // quotes until the devnet programs are live. Every rule here is the one in
 // docs/contracts.md: Polymarket's Up/Down windows and fee, Phoenix's margin,
-// tiers, funding, fees, entry price and liquidation, and Gameday's own event
+// tiers, funding, fees, entry price and liquidation, and Momentum's own event
 // triggers, goal guard, covered accounts and settlement at full time.
 // Pure functions over a plain object, so it saves to localStorage as is. Client-safe.
 

@@ -2,7 +2,7 @@
 
 ## Devnet
 
-Deployed 2026-12-02 (about 23:45 UTC) from the source in this folder. The programs are deployed but **not initialised**: no config accounts, no gUSDC mint, no Feeds or markets exist yet (see "Initialise" below).
+Deployed 2026-12-02 (about 23:45 UTC) from the source in this folder. **Initialised 2026-12-03** (about 10:08 UTC) with `pnpm chain:setup` (see "Initialise" below). The bot (`pnpm bot`) creates each game's Feeds, Perps markets and Swing windows.
 
 | | |
 |---|---|
@@ -44,9 +44,40 @@ The program keypairs are `target/deploy/<program>-keypair.json` (gitignored; bac
 | Swing config | `BxymbkcmuV9dHz3GwvU3opMtQhQESPXDakWRVqLaeX5H` | `swing`: `["config"]` |
 | Perps config | `6UmjDjKrvNzwDKBQK2paB9n3wQX3x1NYMWH8EEWk8ZBP` | `perps`: `["config"]` |
 | Perps vault | `BCW1NU29y2iLwkzmBCHrzUww9iD29GF5P7tqnMr2wTs9` | `perps`: `["vault"]` |
-| Perps backstop trader (if the house uses the deployer wallet, portfolio 9) | `Em7u4NEaeQZAH96QSqh5kTY1Fpb5Ym2Ew5TKF5P9Fxub` | `perps`: `["trader", 7QZV…, 9, 0]` |
+| Perps backstop trader | `5oP733jPKRib9qr5SYbtvBCTPVu2G5bon8dcUGUoSeST` | `perps`: `["trader", house, 9, 0]` (the house key, not the deployer) |
+| Perps house trader (the vault, quotes through splines) | `9JLQGGkrJwF1rKCrKUAfThW39atUpaRrrh341AGF7EHy` | `perps`: `["trader", house, 1, 0]` |
 
-Per-game accounts (Feeds, Swing windows, Perps markets, books) are listed here as they are created.
+### Keys and accounts made at initialise
+
+| Role | Address | Where the key is |
+|---|---|---|
+| Admin (configs, `create_feed`, `add_market`, gUSDC minting) | `7QZVga5Yvkdso6k3PoNt2tpEMbe3yv2x8Ufne1TdewQN` | the deployer, `~/.config/solana/id.json` |
+| Oracle (Feed publishes, plays, halts, final; Swing resolver) | `HduWC6qNXYg3f7fThVBH7YBrUncNXt2E7zrFtkgbL4jd` | `~/.config/gameday/oracle.json` |
+| Keeper (Swing windows, funding, triggers, liquidation, settlement) | `CLxYf6UkzpVZU1DV4Q7XFtXGL5B3oSZzmF2BJPrc2sFh` | `~/.config/gameday/keeper.json` |
+| House (the vault's splines and the Swing quotes) | `DYm8nt9Vs2VuuCPZys4Y37tnrQN7ydmKTSqLxT9QbhHB` | `~/.config/gameday/house.json` |
+
+The three bot keys live outside the repo on the machine that ran setup; back them up. Lose them and the configs need `set_oracle` and `set_config` from the admin to name new ones.
+
+| Account | Address |
+|---|---|
+| Fee treasury (the admin's gUSDC account; both exchanges' fees) | `6U8z1GadasDZ3QdChGrNYgGaMuAGzXAQLBLi1Hi25tVS` |
+| House gUSDC (Swing escrow) | `GS9nk68f9cA5h3cWiVCGWnFgMfAcmJudd1sG8E9UGmFa` |
+
+Funding at initialise: 1,000,000 gUSDC minted to the house; $200,000 deposited to the house trader and $50,000 to the backstop; $750,000 left in the house wallet for Swing quotes. SOL: 1 to the oracle, 4 to the keeper, 1 to the house (the bot tops them up from the admin).
+
+Configs: Swing fee 500 bps, 300 s windows; Perps tiers 5x to 10,000 contracts, 3x to 50,000, 2x above.
+
+### Per-game accounts
+
+Made by the bot as games come up; Swing windows (one per result every 5 minutes) aren't listed. The first game, used to test the bot:
+
+| `epl-2026-12-03-ful-tot` | Feed | Perps market | Book |
+|---|---|---|---|
+| home | `4ymXHgrUVFDm2KT9nHaL2YPwKxJ7NMzPFtrLjLcKDUL3` | `2exUPVy2EVieop6vpsivwnbCqMFjTtUwR5VJTC543kih` | `7hfsqqCJvtoyLSmNT3DXSWiquL7jDLBiemtGTD3mj8uT` |
+| draw | `ECPhLH7XQk8Cf3yHNBmRq14bVmazGmLWmHVogt489aD9` | `6i3ERcjW1xnYiGKkkgp9ashmNvrxuVS4e7dnZ2V2eE45` | `2NJ2bLrePRpGNeRAfapJe4cRWff2uM4eyRNz4YBsErLC` |
+| away | `HVkj4PYz2yMY1eyte2az1q6ZYRYaAPVwco9ij8bFwYAa` | `FQ25X8n7TxYrjdXidUykkPfktGxTjniFCEeJVSn8Fs6C` | `DV7HRA6Kou3qTqe7UVfNeyKs2bhTTKHUrjYdHFdZv7fy` |
+
+Checked on 2026-12-03 with `pnpm chain:smoke`: a fresh wallet deposited, bought 100 home contracts from the house spline at 55.0¢ and closed them, placed and cancelled a TP, and bought 10 Swing Up at 46¢; the 10:15 UTC windows were created, priced, resolved and cleared by the bot.
 
 ### Checked after deploy
 
@@ -57,7 +88,7 @@ Simulated on devnet (no state written):
 
 ### Initialise
 
-Not done yet. The order, from `README.md`:
+Done 2026-12-03 with `pnpm chain:setup` (`scripts/chain-setup.ts`, safe to run again: it skips what exists). The order, from `README.md`:
 
 1. `gusdc.initialize` from the admin wallet, then a treasury token account for the mint.
 2. `feed.init_config(oracle)`, then `feed.create_feed(game_hash, outcome, game_id)` per game and outcome.
@@ -76,8 +107,12 @@ anchor build
 solana program deploy --url devnet --program-id target/deploy/<program>-keypair.json target/deploy/<program>.so
 ```
 
+A binary larger than the program account needs `solana program extend <program-id> <bytes> --url devnet` first. Deploy `perps` before `swing` (Swing calls into it).
+
 ## History
 
 | Date | Cluster | Change |
 |---|---|---|
 | 2026-12-02 | devnet | First deploy of `gusdc`, `feed`, `swing`, `perps` |
+| 2026-12-03 | devnet | Initialised: configs, gUSDC mint, bot keys, house and backstop traders and their funding |
+| 2026-12-03 | devnet | Upgrade (one account, gasless): `swing.place_order_acct` and `swing.settle`; `perps.create_isolated`, `deposit_to`, `swing_pay`, a `payer` on `create_trader`, and orders accepted from the owner as well as its `position_authority`; `gusdc.faucet` takes a `payer` and makes the token account. Programs extended first (`solana program extend`). Faucet set to 1,000 gUSDC a day; relayer key (Kora's fee payer, `4BaPFEgJ6iL6cu5UvAYa9Cg89ySZXGF7QAT29vCGbu9G`) funded with 2 SOL |

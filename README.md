@@ -1,6 +1,6 @@
-# Gameday
+# Momentum
 
-Trade the swing of an NFL or soccer game: Swing (five-minute Up or Down windows on a team's win chance) and Perps (up to 5x on it, Phoenix-style), both priced on the median of World, Polymarket and Kalshi, on Solana devnet. Under them, one screen for every position a Solana wallet holds on the game, with each venue's price side by side, and Lock profit to hedge those bets. Mentioned's word markets are built in but hidden for now (`SHOW_MENTIONED=true` brings them back). Built for Solana's "Game-Day Mode for Prediction Markets" request for startups. It reads every venue over its public API or straight from Solana, and places Mentioned trades through Mentioned's own sign-in and trading proxy, and Polymarket trades through Jupiter.
+**Trade the momentum.** Trade the swing of an NFL or soccer game: Swing (five-minute Up or Down windows on a team's win chance) and Perps (up to 5x on it, Phoenix-style), both priced on the median of World, Polymarket and Kalshi, on Solana devnet. Under them, one screen for every position a Solana wallet holds on the game, with each venue's price side by side, and Lock profit to hedge those bets. Mentioned's word markets are built in but hidden for now (`SHOW_MENTIONED=true` brings them back). Built for Solana's "Game-Day Mode for Prediction Markets" request for startups. It reads every venue over its public API or straight from Solana, and places Mentioned trades through Mentioned's own sign-in and trading proxy, and Polymarket trades through Jupiter.
 
 ## Run
 

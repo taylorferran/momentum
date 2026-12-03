@@ -7,7 +7,7 @@ import clsx from 'clsx'
 import { useMemo, useState } from 'react'
 import { cents } from '@/lib/model/format'
 import type { Point } from '@/lib/model/series'
-import { swingBuy, swingFee, swingQuote, swingSell, windowAt, money, SWING_FEE, type Hold, type Quote, type Window } from '@/lib/sim/exchange'
+import { health, swingFee, windowAt, money, SWING_FEE, type Hold, type Quote, type Window } from '@/lib/sim/exchange'
 import type { Feed } from '@/lib/sim/feed'
 import { useSize } from '../screens/charts'
 import { useExchange } from '../trade/exchange'
@@ -23,7 +23,7 @@ export function SwingScreen() {
   const cur = windowAt(x.fs, feed.result)
   const next = windowAt(x.fs, feed.result, cur.end)
   const w = which === 'now' ? cur : next
-  const q = swingQuote(x.ctx, w, x.sigma(feed.result), x.acct)
+  const q = x.quote(w)
 
   return (
     <div>
@@ -39,7 +39,7 @@ export function SwingScreen() {
               </div>
               <ResultPicker />
             </div>
-            <Window_ feed={feed} w={cur} q={which === 'now' ? q : swingQuote(x.ctx, cur, x.sigma(feed.result), x.acct)} />
+            <Window_ feed={feed} w={cur} q={which === 'now' ? q : x.quote(cur)} />
           </section>
           <History feed={feed} cur={cur} />
           <VenueStrip feed={feed} />
@@ -83,7 +83,7 @@ function Window_({ feed, w, q }: { feed: Feed; w: Window; q: Quote }) {
         <div className="text-right">
           <p className="text-[13px] text-muted">Ends in</p>
           <p className="text-[24px] font-medium tracking-tight tabular-nums md:text-[30px]">{clock(left)}</p>
-          <div className="ml-auto mt-1 h-1 w-24 overflow-hidden rounded-full bg-black/[0.06]" aria-hidden>
+          <div className="ml-auto mt-1 h-1 w-24 overflow-hidden rounded-full bg-tint/[0.08]" aria-hidden>
             <div className="h-full rounded-full bg-accent transition-[width] duration-1000 ease-linear" style={{ width: `${Math.min(100, (1 - left / x.fs.windowS) * 100)}%` }} />
           </div>
         </div>
@@ -121,14 +121,14 @@ function WindowChart({ pts, beat, start, end }: { pts: Point[]; beat: number | n
     <div ref={ref} role="img" aria-label={`Win chance this window${beat !== null ? `, price to beat ${cents(beat)}` : ''}`} className="relative mt-5 h-[220px] overflow-hidden rounded-[20px] border border-line">
       {view ? (
         <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="absolute inset-0 size-full" aria-hidden>
-          <rect x={view.X(start)} y={0} width={Math.max(0, view.X(end) - view.X(start))} height={h} fill="#177AEB" opacity={0.04} />
-          {beat !== null && <line x1={0} x2={w} y1={view.Y(beat)} y2={view.Y(beat)} stroke="#8C8C92" strokeDasharray="4 5" vectorEffect="non-scaling-stroke" />}
-          <path d={view.d} fill="none" stroke={beat === null || view.last[1] >= beat ? '#3DA046' : '#DC3C39'} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-          <line x1={view.X(end)} x2={view.X(end)} y1={0} y2={h} stroke="#c9c9d0" vectorEffect="non-scaling-stroke" />
-          <circle cx={view.X(view.last[0])} cy={view.Y(view.last[1])} r={4} fill="#177AEB" />
+          <rect x={view.X(start)} y={0} width={Math.max(0, view.X(end) - view.X(start))} height={h} fill="var(--color-accent)" opacity={0.04} />
+          {beat !== null && <line x1={0} x2={w} y1={view.Y(beat)} y2={view.Y(beat)} stroke="var(--color-dim)" strokeDasharray="4 5" vectorEffect="non-scaling-stroke" />}
+          <path d={view.d} fill="none" stroke={beat === null || view.last[1] >= beat ? 'var(--color-up)' : 'var(--color-down)'} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          <line x1={view.X(end)} x2={view.X(end)} y1={0} y2={h} stroke="var(--color-faint)" vectorEffect="non-scaling-stroke" />
+          <circle cx={view.X(view.last[0])} cy={view.Y(view.last[1])} r={4} fill="var(--color-accent)" />
         </svg>
       ) : <p className="grid h-full place-items-center text-sm text-muted">The line starts once the Feed has two prices.</p>}
-      {view && beat !== null && <span className="absolute left-3 rounded bg-white/90 px-1.5 text-[11px] font-medium text-muted" style={{ top: view.Y(beat) - 18 }}>Price to beat</span>}
+      {view && beat !== null && <span className="absolute left-3 rounded bg-surface/90 px-1.5 text-[11px] font-medium text-muted" style={{ top: view.Y(beat) - 18 }}>Price to beat</span>}
     </div>
   )
 }
@@ -153,7 +153,7 @@ function History({ feed, cur }: { feed: Feed; cur: Window }) {
         {past.map((p) => (
           <li key={p.start} title={`${hhmm(p.start, x.fs.windowS < 60)}${p.move === null ? '' : `, ${p.move >= 0 ? '+' : ''}${(p.move * 100).toFixed(1)}¢`}`}
             className={clsx('flex h-12 min-w-[3.25rem] flex-col items-center justify-center rounded-[12px] text-[12px] font-medium tabular-nums',
-              p.up === null ? 'bg-black/[0.04] text-dim' : p.up ? 'bg-up/10 text-up' : 'bg-down/10 text-down')}>
+              p.up === null ? 'bg-tint/[0.05] text-dim' : p.up ? 'bg-up/10 text-up' : 'bg-down/10 text-down')}>
             <span>{p.up === null ? '·' : p.up ? '▲ Up' : '▼ Down'}</span>
             <span className="text-[10px] text-muted">{hhmm(p.start, x.fs.windowS < 60)}</span>
           </li>
@@ -176,13 +176,15 @@ function BuyBox({ w, q }: { w: Window; q: Quote }) {
   const dollars = Number(amount) || 0
   const p = mode === 'buy' ? (side === 'up' ? q.up.ask : q.down.ask) : side === 'up' ? q.up.bid : q.down.bid
   const per = p + SWING_FEE * p * (1 - p)
-  const shares = mode === 'buy' ? Math.floor((dollars / per) * 100) / 100 : Math.min(dollars, held?.[side] ?? 0)
+  // On chain a share is whole.
+  const step = x.chain ? 1 : 100
+  const shares = mode === 'buy' ? Math.floor((dollars / per) * step) / step : Math.floor(Math.min(dollars, held?.[side] ?? 0) * step) / step
   const fee = swingFee(shares, p)
   const go = async () => {
     setBusy(true); setError(null)
     const r = mode === 'buy'
-      ? await x.run(`Swing buy ${side} $${dollars} ${w.key}`, dollars, (a, via) => swingBuy(a, x.ctx, w, q, side, dollars, via))
-      : await x.run(`Swing sell ${side} ${shares} ${w.key}`, 0, (a, via) => swingSell(a, x.ctx, w, q, side, shares, via))
+      ? await x.act(`Swing buy ${side} $${dollars} ${w.key}`, dollars, { kind: 'swingBuy', w, q, side, dollars })
+      : await x.act(`Swing sell ${side} ${shares} ${w.key}`, 0, { kind: 'swingSell', w, q, side, shares })
     setBusy(false)
     if (!r.ok) setError(r.message)
   }
@@ -215,7 +217,7 @@ function BuyBox({ w, q }: { w: Window; q: Quote }) {
       {mode === 'buy' && (
         <div className="mt-2 flex gap-1.5">
           {ADD.map((n) => <button key={n} onClick={() => setAmount(String(dollars + n))} className="pill h-8 flex-1 rounded-full text-[13px] font-medium">+${n}</button>)}
-          <button onClick={() => setAmount(String(Math.floor(x.acct.cash)))} className="pill h-8 flex-1 rounded-full text-[13px] font-medium">Max</button>
+          <button onClick={() => setAmount(String(Math.floor(x.chain ? health(x.acct, x.fs).free : x.acct.cash)))} className="pill h-8 flex-1 rounded-full text-[13px] font-medium">Max</button>
         </div>
       )}
       <dl className="mt-4 space-y-1.5 text-[14px]">
@@ -228,9 +230,9 @@ function BuyBox({ w, q }: { w: Window; q: Quote }) {
       {error && <p role="alert" className="mt-3 text-[14px] text-down">{error}</p>}
       <button disabled={busy || q.paused || shares < 0.01} onClick={() => void go()}
         className={clsx('mt-4 h-14 w-full rounded-[14px] text-[17px] font-semibold disabled:opacity-50', side === 'up' ? 'pill-yes' : 'pill-no')}>
-        {busy ? (x.session ? 'Signing' : 'Check Solflare') : `${mode === 'buy' ? 'Buy' : 'Sell'} ${side === 'up' ? 'Up' : 'Down'}`}
+        {busy ? (x.session && !x.chain ? 'Signing' : 'Check Solflare') : `${mode === 'buy' ? 'Buy' : 'Sell'} ${side === 'up' ? 'Up' : 'Down'}`}
       </button>
-      <p className="mt-2 text-center text-[12px] text-dim">{x.session ? 'One-tap: signed in this browser' : 'Each order asks Solflare. Turn on one-tap above to skip it.'}</p>
+      <p className="mt-2 text-center text-[12px] text-dim">{x.chain ? 'Paid from your wallet’s gUSDC. Each Swing order asks Solflare.' : x.session ? 'One-tap: signed in this browser' : 'Each order asks Solflare. Turn on one-tap above to skip it.'}</p>
       <p className="mt-3 text-[12px] leading-snug text-muted">Up if the {x.fs.twapS}s average at the end is at or above the price to beat (a tie is Up). Each winning share pays $1. If the Feed can’t price the start or end, both sides pay 50¢.</p>
     </section>
   )
@@ -262,9 +264,17 @@ function HoldRow({ h }: { h: Hold }) {
           {h.up > 0 && `${h.up.toLocaleString()} Up `}{h.down > 0 && `${h.down.toLocaleString()} Down `}· cost {money(h.cost)}
         </p>
       </div>
-      <span className={clsx('shrink-0 text-right tabular-nums', open ? 'text-muted' : (h.paid ?? 0) >= h.cost ? 'text-up' : 'text-down')}>
-        {open ? (x.fs.now < h.end ? `ends ${clock(h.end - x.fs.now)}` : 'Resolving') : `${h.outcome === 'void' ? 'Void' : h.outcome === 'up' ? 'Up' : 'Down'} · ${money((h.paid ?? 0) - h.cost, true)}`}
-      </span>
+      {x.chain && !open && h.paid === null && h.up + h.down > 0 ? (
+        // Paid into the balance automatically within a few seconds; the button is there if the payout is slow.
+        <span className="flex shrink-0 items-center gap-2 text-[12px] tabular-nums">
+          <span className="text-muted">{h.outcome === 'void' ? 'Void' : h.outcome === 'up' ? 'Up' : 'Down'} · paying {money(h.outcome === 'void' ? (h.up + h.down) / 2 : h.outcome === 'up' ? h.up : h.down)}</span>
+          <button onClick={() => void x.act(`collect ${h.key}`, 0, { kind: 'collect', key: h.key })} className="pill h-7 rounded-full px-2.5 font-medium">Now</button>
+        </span>
+      ) : (
+        <span className={clsx('shrink-0 text-right tabular-nums', open ? 'text-muted' : (h.paid ?? 0) >= h.cost ? 'text-up' : 'text-down')}>
+          {open ? (x.fs.now < h.end ? `ends ${clock(h.end - x.fs.now)}` : 'Resolving') : `${h.outcome === 'void' ? 'Void' : h.outcome === 'up' ? 'Up' : 'Down'} · ${money((h.paid ?? 0) - h.cost, true)}`}
+        </span>
+      )}
     </li>
   )
 }

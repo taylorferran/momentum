@@ -8,13 +8,14 @@ import { VENUE_LABEL } from '@/lib/model/types'
 import { cents } from '@/lib/model/format'
 import { DEFAULT_LIMITS, type Limits } from '@/lib/client/session'
 import { AGREE, type Feed, type Result } from '@/lib/sim/feed'
-import { feedOf, money } from '@/lib/sim/exchange'
+import { feedOf, health, money } from '@/lib/sim/exchange'
 import { TeamBall } from '../kit'
 import { Sheet, VenueIcon } from '../ui'
 import { WalletPicker } from '../Nav'
 import { useGame } from '../screens/data'
 import { sidesOf } from '../screens/home'
 import { useExchange } from './exchange'
+import { FundsSheet, type FundsMode } from './Funds'
 
 /** Overview, Swing, Perps: the three pages of one game. */
 export function GameTabs({ className }: { className?: string }) {
@@ -30,7 +31,6 @@ export function GameTabs({ className }: { className?: string }) {
           <Link key={href} href={href} aria-current={on ? 'page' : undefined}
             className={clsx('flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-[15px] font-medium transition-colors', on ? 'pill-on' : 'text-muted hover:text-ink')}>
             {label}
-            {label !== 'Overview' && <span className={clsx('rounded px-1 text-[10px] font-semibold uppercase tracking-wide', on ? 'bg-white/20' : 'bg-black/[0.05] text-dim')}>devnet</span>}
           </Link>
         )
       })}
@@ -77,7 +77,7 @@ export function ResultPicker({ className }: { className?: string }) {
         <button key={f.result} onClick={() => x.setPick(f.result)} aria-pressed={x.pick === f.result}
           className={clsx('flex h-10 items-center gap-2 rounded-full px-3.5 text-[14px] font-medium', x.pick === f.result ? 'pill-on' : 'pill text-second')}>
           {f.label}
-          <span className={clsx('tabular-nums', x.pick === f.result ? 'text-white/70' : 'text-muted')}>{cents(f.price)}</span>
+          <span className={clsx('tabular-nums', x.pick === f.result ? 'text-page/60' : 'text-muted')}>{cents(f.price)}</span>
         </button>
       ))}
     </div>
@@ -115,18 +115,18 @@ export function VenueStrip({ feed, className }: { feed: Feed; className?: string
           <span className="text-[22px] font-medium tracking-tight tabular-nums">{cents(feed.price)}</span>
         </span>
       </div>
-      {feed.venues.length === 1 && <p className="mt-2 text-[13px] text-muted">One venue only: the devnet oracle needs two to publish, so this preview is using one.</p>}
+      {feed.venues.length === 1 && <p className="mt-2 text-[13px] text-muted">One venue only right now, so the index is that venue’s price.</p>}
       {feed.spread !== null && feed.venues.length > 1 && (
         <p className="mt-2 text-[13px] text-muted">Spread between venues {cents(feed.spread)} {feed.spread > AGREE ? '(over the 8¢ the Feed allows)' : ''}</p>
       )}
-      {feed.status === 'halted' && <p role="status" className="mt-3 rounded-[12px] bg-[#fff4e5] px-3 py-2 text-[14px] text-[#8a4b00]">{feed.reason}. Orders wait, nobody is liquidated, and the house pulls its quotes until the Feed is Live again.</p>}
+      {feed.status === 'halted' && <p role="status" className="mt-3 rounded-[12px] bg-warn/10 px-3 py-2 text-[14px] text-warn">{feed.reason}. Orders wait, nobody is liquidated, and the house pulls its quotes until the Feed is Live again.</p>}
       {x.replay && <p className="mt-2 text-[12px] text-dim">Replay: a {x.fs.twapS}s TWAP and {x.fs.windowS}s Swing windows, so a whole game fits in a few minutes.</p>}
     </div>
   )
 }
 
 export function FeedBadge({ feed }: { feed: Feed }) {
-  const tone = feed.status === 'live' ? 'bg-up/10 text-up' : feed.status === 'halted' ? 'bg-[#fff4e5] text-[#8a4b00]' : 'bg-black/[0.05] text-second'
+  const tone = feed.status === 'live' ? 'bg-up/10 text-up' : feed.status === 'halted' ? 'bg-warn/10 text-warn' : 'bg-tint/[0.06] text-second'
   return (
     <span className={clsx('inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold', tone)}>
       {feed.status === 'live' && <span className="size-1.5 rounded-full bg-up animate-live" />}
@@ -135,22 +135,50 @@ export function FeedBadge({ feed }: { feed: Feed }) {
   )
 }
 
-/** The trading account: one balance for Swing and Perps, and the test USDC faucet. */
+/** The trading account: on devnet the one balance everything trades from, with deposit and withdraw; in a replay the practice balance. */
 export function AccountCard({ children }: { children?: ReactNode }) {
   const x = useExchange()
+  if (x.chain) return <ChainAccount>{children}</ChainAccount>
   return (
     <section aria-label="Trading account" className="puff rounded-[24px] p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-[13px] text-muted">Gameday account, test USDC</p>
+          <p className="text-[13px] text-muted">Practice account</p>
           <p className="text-[28px] font-medium tracking-tight tabular-nums">{money(x.acct.cash)}</p>
         </div>
-        <button onClick={() => (x.wallet ? x.faucet() : x.setNeedWallet(true))} className="pill h-10 rounded-full px-4 text-[14px] font-medium">
-          {x.wallet ? 'Get 1,000 test USDC' : 'Connect Solflare'}
+        <button onClick={() => (x.wallet ? void x.faucet() : x.setNeedWallet(true))} className="pill h-10 rounded-full px-4 text-[14px] font-medium">
+          {x.wallet ? 'Get 1,000 practice USDC' : 'Connect Solflare'}
         </button>
       </div>
       {children}
-      <p className="mt-3 text-[12px] leading-snug text-dim">Devnet preview. Fills are simulated against the house’s quotes on the live three-venue price until the Swing and Perps programs are deployed. No real money.</p>
+      <p className="mt-3 text-[12px] leading-snug text-dim">A replay trades on a practice account in this browser, simulated against the house’s quotes. No real money.</p>
+    </section>
+  )
+}
+
+function ChainAccount({ children }: { children?: ReactNode }) {
+  const x = useExchange()
+  const h = x.cg?.holder ?? null
+  const [funds, setFunds] = useState<FundsMode | null>(null)
+  return (
+    <section aria-label="Trading account" className="puff rounded-[24px] p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[13px] text-muted">Balance</p>
+          <p className="text-[28px] font-medium tracking-tight tabular-nums">{h ? money(health(x.acct, x.fs).ec) : '-'}</p>
+          {h && !h.cross.acct && <p className="text-[13px] text-muted">Deposit to start trading.</p>}
+        </div>
+        {!x.wallet && <button onClick={() => x.setNeedWallet(true)} className="pill-accent h-10 rounded-full px-4 text-[14px] font-medium">Connect Solflare</button>}
+      </div>
+      {x.wallet && (
+        <div className="mt-3 flex gap-1.5">
+          <button onClick={() => setFunds('deposit')} className="pill-accent h-9 flex-1 rounded-full text-[13px] font-medium">Deposit</button>
+          <button onClick={() => setFunds('withdraw')} className="pill h-9 flex-1 rounded-full text-[13px] font-medium">Withdraw</button>
+        </div>
+      )}
+      {children}
+      <p className="mt-3 text-[12px] leading-snug text-dim">Swing and Perps trade from this balance and winnings come back to it on their own. No fees in SOL.</p>
+      {funds && <FundsSheet start={funds} onClose={() => setFunds(null)} />}
     </section>
   )
 }
@@ -226,7 +254,7 @@ function OneTapSheet({ onClose }: { onClose: () => void }) {
             className="pill-accent mt-5 h-13 w-full rounded-[14px] py-3.5 text-[16px] font-medium disabled:opacity-60">
             {busy ? 'Check Solflare' : x.wallet ? 'Approve in Solflare' : 'Connect Solflare'}
           </button>
-          <p className="mt-2 text-center text-[12px] text-dim">On devnet this one approval will also create the session on chain and make the deposit.</p>
+          <p className="mt-2 text-center text-[12px] text-dim">{x.chain ? 'This approval lets the key trade from your account, on Swing and Perps. It can’t withdraw. Fees are on us.' : 'In a replay the key signs practice orders.'}</p>
         </>
       )}
     </Sheet>
@@ -240,6 +268,7 @@ export function Toast() {
   return (
     <div key={x.toast.id} role="status" className="puff fixed left-1/2 top-20 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 rounded-[18px] px-4 py-3 animate-drop">
       <p className={clsx('text-[15px] font-medium', x.toast.tone === 'up' ? 'text-up' : x.toast.tone === 'down' ? 'text-down' : 'text-ink')}>{x.toast.text}</p>
+      {x.toast.href && <a href={x.toast.href} target="_blank" rel="noreferrer" className="text-[13px] text-accent">View on Solana Explorer</a>}
     </div>
   )
 }
@@ -260,7 +289,7 @@ export function TradeTeaser() {
   if (!live) return null
   return (
     <section aria-label="Swing and Perps" className="puff rounded-[24px] p-5">
-      <p className="text-[13px] text-muted">Trade the swing <span className="rounded bg-black/[0.05] px-1 text-[10px] font-semibold uppercase text-dim">devnet</span></p>
+      <p className="text-[13px] text-muted">Trade the momentum</p>
       <ul className="mt-2 space-y-1.5">
         {x.fs.feeds.map((f) => (
           <li key={f.result} className="flex items-center justify-between text-[15px]">
@@ -275,7 +304,7 @@ export function TradeTeaser() {
           Swing<span className="text-[11px] font-normal text-muted">Up or Down, {Math.round(x.fs.windowS / 60) || x.fs.windowS + 's'}{x.fs.windowS >= 60 ? ' min' : ''}</span>
         </Link>
         <Link href={`/game/${game.id}/perps`} className="pill-accent flex h-11 flex-col items-center justify-center rounded-[14px] text-[14px] font-medium leading-tight">
-          Perps<span className="text-[11px] font-normal text-white/80">up to 5x</span>
+          Perps<span className="text-[11px] font-normal text-on-accent/70">up to 5x</span>
         </Link>
       </div>
     </section>

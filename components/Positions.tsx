@@ -80,7 +80,7 @@ export function PositionRow({ p, bare }: { p: UnifiedPosition; bare?: boolean })
           <span className="truncate text-[15px] font-medium md:text-[17px]">{p.marketTitle}</span>
           {tag && (
             <span className={clsx('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase',
-              p.status === 'claimable' || p.status === 'locked' ? 'bg-accent/10 text-accent' : 'bg-black/[0.05] text-muted')}>{tag}</span>
+              p.status === 'claimable' || p.status === 'locked' ? 'bg-accent/10 text-accent' : 'bg-tint/[0.06] text-muted')}>{tag}</span>
           )}
         </p>
         <p className="mt-0.5 text-xs text-muted tabular-nums">

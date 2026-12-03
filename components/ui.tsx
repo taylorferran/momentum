@@ -12,13 +12,14 @@ const ICON: Partial<Record<Venue, { src: string; bg: string; pad: string }>> = {
   mentioned: { src: '/venues/mentioned.svg', bg: 'bg-black', pad: 'p-[18%]' },
   world: { src: '/venues/world.png', bg: 'bg-black', pad: '' },
   polymarket: { src: '/venues/polymarket.png', bg: 'bg-black', pad: '' },
+  kalshi: { src: '/venues/kalshi.png', bg: 'bg-black', pad: '' },
 }
 
 /** The source's own mark. Decorative: always beside its name, or given a label. */
 export function VenueIcon({ venue, size = 20, label }: { venue: Venue; size?: number; label?: boolean }) {
   const icon = ICON[venue]
   return (
-    <span className={clsx('inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[30%]', icon?.bg ?? 'bg-black')}
+    <span className={clsx('inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[30%] ring-1 ring-tint/10', icon?.bg ?? 'bg-black')}
       style={{ width: size, height: size }} title={VENUE_LABEL[venue]}>
       {icon
         // eslint-disable-next-line @next/next/no-img-element
@@ -40,7 +41,7 @@ export function SourceIcon({ source, kind, size = 24 }: { source: FeedEvent['sou
   if (source !== 'espn' && source !== 'news' && source !== 'book') return <VenueIcon venue={source} size={size} label />
   const g = GLYPH[kind === 'injury' ? 'injury' : source]
   return (
-    <span className="inline-flex shrink-0 items-center justify-center rounded-[30%] bg-black/[0.06] text-second" style={{ width: size, height: size }} title={g.label}>
+    <span className="inline-flex shrink-0 items-center justify-center rounded-[30%] bg-tint/[0.08] text-second" style={{ width: size, height: size }} title={g.label}>
       <svg viewBox="0 0 24 24" className="size-[62%]" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={g.label}><path d={g.d} /></svg>
     </span>
   )
@@ -131,7 +132,7 @@ export function Sheet({ label, onClose, locked, children }: {
 
   // Portalled: the header's backdrop-filter would otherwise trap `fixed` inside it.
   const view = (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/25 backdrop-blur-[2px] animate-fade-in sm:items-center sm:p-4"
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-[3px] animate-fade-in sm:items-center sm:p-4"
       onClick={() => { if (!locked) onClose() }}>
       <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label}
         className="w-full max-h-[90dvh] overflow-y-auto puff rounded-t-[24px] p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] outline-none animate-slide-up sm:max-w-md sm:rounded-[24px]"

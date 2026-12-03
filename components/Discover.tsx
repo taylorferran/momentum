@@ -137,7 +137,7 @@ function WordRow({ m, onTrade }: { m: Market; onTrade: (id: string, side: 'yes' 
         <button key={side} disabled={!open} onClick={() => onTrade(m.id, side)}
           aria-label={`Buy ${side === 'yes' ? 'Yes' : 'No'} on ${displayWord(m.title)}`}
           className={clsx('h-10 w-[76px] rounded-[12px] text-sm font-medium tabular-nums sm:w-[88px]',
-            open ? side === 'yes' ? 'pill-yes' : 'pill-no' : 'bg-black/[0.04] text-dim')}>
+            open ? side === 'yes' ? 'pill-yes' : 'pill-no' : 'bg-tint/[0.05] text-dim')}>
           {side === 'yes' ? 'Yes' : 'No'} <Tick k={cents(side === 'yes' ? m.yesPrice : m.noPrice)}>{cents(side === 'yes' ? m.yesPrice : m.noPrice)}</Tick>
         </button>
       ))}
@@ -162,7 +162,7 @@ function PolymarketRow({ m, onTrade }: { m: Market; onTrade: (id: string, side: 
           <button key={side} disabled={!can} onClick={() => onTrade(m.id, side)}
             aria-label={`Buy ${side === 'yes' ? 'Yes' : 'No'} on ${m.title}`}
             className={clsx('h-10 w-[76px] shrink-0 rounded-[12px] text-sm font-medium tabular-nums sm:w-[88px]',
-              can ? side === 'yes' ? 'pill-yes' : 'pill-no' : 'bg-black/[0.04] text-dim')}>
+              can ? side === 'yes' ? 'pill-yes' : 'pill-no' : 'bg-tint/[0.05] text-dim')}>
             {side === 'yes' ? 'Yes' : 'No'} <Tick k={cents(price)}>{cents(price)}</Tick>
           </button>
         )

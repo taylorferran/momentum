@@ -1,4 +1,4 @@
-# Gameday contracts
+# Momentum contracts
 
 Four Anchor programs and one shared crate, for Solana **devnet**. The design is in [`../docs/contracts.md`](../docs/contracts.md); this file is how to build, test and deploy them, and where the code differs from that spec. **Deployed to devnet**: addresses, hashes and status are in [`deployments.md`](deployments.md).
 

@@ -23,6 +23,7 @@ import { JupTradeSheet } from '../components/JupTrade'
 import { BottomNav, TopBar } from '../components/Nav'
 import { ReplayBar } from '../components/ReplayBar'
 import { Attestation } from '../components/Attestation'
+import { Landing } from '../components/landing/Landing'
 
 const fixture = fixtureSchema.parse(JSON.parse(readFileSync(new URL('../fixtures/replay-nfl-kc-buf.json', import.meta.url), 'utf8')))
 const GAME = fixture.focusGameId
@@ -143,7 +144,7 @@ test('the home page sells Swing and Perps: each game’s index, and the way into
   assert.match(out, /title="Median of World, Polymarket, Kalshi"/)
   assert.match(out, new RegExp(`href="/game/${GAME}/perps"`))
   assert.match(out, new RegExp(`href="/game/${GAME}/swing"`))
-  for (const v of ['Trade the swing of the game', 'Three ways to trade a game', 'Lock profit', 'One-tap']) assert.ok(text(out).includes(v), v)
+  for (const v of ['Trade the momentum', 'Three ways to trade a game', 'Lock profit', 'One-tap']) assert.ok(text(out).includes(v), v)
 })
 
 test('a source that is off or down is said, not shown as no positions', () => {
@@ -166,7 +167,7 @@ test('empty, loading and unknown-game states render', () => {
 test('somebody with no wallet is told what this is for, and how to start', () => {
   const s = at(5, { mode: 'live', replay: null, walletKind: 'none', demo: { gameId: GAME, title: 'A game' } })
   const out = text(html({ ...s, positions: {} }, <Games />))
-  for (const v of ['Trade the swing of the game', 'Add wallet', 'See it on a real game', 'Up next']) assert.ok(out.includes(v), v)
+  for (const v of ['Trade the momentum', 'Add wallet', 'Up next']) assert.ok(out.includes(v), v)
   const none = text(html({ ...s, positions: {} }, <PositionsPage />))
   assert.match(none, /Add a wallet to see everything it holds/)
 })
@@ -199,4 +200,12 @@ test('the game put forward is one you hold', () => {
   const s = at(5)
   const held = new Map([[GAME, Object.values(s.positions)]])
   assert.equal(pickGame(Object.values(s.games), held)?.id, GAME)
+})
+
+test('the landing page says what it is in a few words, at every stop, and leads into the app', () => {
+  const out = renderToStaticMarkup(<Landing />)
+  const words = text(out)
+  for (const v of ['Trade the momentum', 'Three venues. One price.', 'Up or down in five minutes.', 'Ride it at up to 5x.', 'Orders that fire when they score.', 'Bank a bet you hold anywhere.', 'Open the app']) assert.ok(words.includes(v), v)
+  assert.match(out, /href="\/"/, 'locally the app is this server\'s root')
+  assert.doesNotMatch(words, /devnet/i)
 })

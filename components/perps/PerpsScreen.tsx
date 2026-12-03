@@ -2,7 +2,7 @@
 
 // Perps on win chance, laid out the way Phoenix lays out a market: the market
 // bar, the chart, the book and the order form side by side, positions under
-// them. Gameday's own pieces sit in the same places: event triggers in the
+// them. Momentum's own pieces sit in the same places: event triggers in the
 // order form, the scenario ticket under it, the goal guard on the market bar,
 // the venues behind the index, and Lock profit beside your positions.
 
@@ -12,8 +12,7 @@ import { cents } from '@/lib/model/format'
 import type { FeedEvent } from '@/lib/model/types'
 import { scenarios, type Prices } from '@/lib/model/scenario'
 import {
-  cancelOrder, cancelTrigger, closeIsolated, closePerp, health, isoHealth, liquidationPrice, markOf, maxLeverage, money, perpsBook,
-  placePerp, addTrigger, setTpSl, triggerText, FUNDING_8H, MAKER, TAKER, TIER_LABEL, type Position, type TriggerOn,
+  health, isoHealth, liquidationPrice, markOf, maxLeverage, money, triggerText, FUNDING_8H, MAKER, TAKER, TIER_LABEL, type Position, type TriggerOn,
 } from '@/lib/sim/exchange'
 import { walk, sizeFor, type Book } from '@/lib/sim/book'
 import type { Feed, Result } from '@/lib/sim/feed'
@@ -105,10 +104,10 @@ function Chart({ feed }: { feed: Feed }) {
     })
   }, [x.fs.plays, d.events, d.game.id, feed.result, t0])
   const levels: Level[] = []
-  if (held) levels.push({ v: held.entry, label: 'Entry', color: '#6E6E73' })
-  if (liq !== null) levels.push({ v: liq, label: 'Liq.', color: '#DC3C39' })
-  if (held?.tp) levels.push({ v: held.tp, label: 'TP', color: '#3DA046' })
-  if (held?.sl) levels.push({ v: held.sl, label: 'SL', color: '#C4302F' })
+  if (held) levels.push({ v: held.entry, label: 'Entry', color: 'var(--color-muted)' })
+  if (liq !== null) levels.push({ v: liq, label: 'Liq.', color: 'var(--color-down)' })
+  if (held?.tp) levels.push({ v: held.tp, label: 'TP', color: 'var(--color-up)' })
+  if (held?.sl) levels.push({ v: held.sl, label: 'SL', color: 'var(--color-down)' })
   return (
     <section aria-label="Chart" className="puff rounded-[24px] p-4">
       <div className="mb-2 flex items-center justify-between">
@@ -122,14 +121,14 @@ function Chart({ feed }: { feed: Feed }) {
 
 function OrderBook({ feed, onPick }: { feed: Feed; onPick: (p: number) => void }) {
   const x = useExchange()
-  const book = perpsBook(x.fs, feed.result, x.acct)
+  const book = x.book(feed.result)
   const max = Math.max(book.asks.at(-1)?.total ?? 1, book.bids.at(-1)?.total ?? 1)
   const asks = book.asks.slice(0, 9).reverse()
   const bids = book.bids.slice(0, 9)
   const mine = new Set(x.acct.orders.filter((o) => o.result === feed.result).map((o) => o.price.toFixed(3)))
   const row = (l: Book['asks'][number], side: 'ask' | 'bid') => (
     <button key={`${side}${l.price}`} onClick={() => onPick(l.price)} title="Use this price"
-      className="relative grid w-full grid-cols-3 px-3 py-[3px] text-[13px] tabular-nums hover:bg-black/[0.03]">
+      className="relative grid w-full grid-cols-3 px-3 py-[3px] text-[13px] tabular-nums hover:bg-tint/[0.04]">
       <span className={clsx('absolute inset-y-0 right-0', side === 'ask' ? 'bg-down/[0.08]' : 'bg-up/[0.08]')} style={{ width: `${(l.total / max) * 100}%` }} aria-hidden />
       <span className={clsx('relative text-left', side === 'ask' ? 'text-down' : 'text-up')}>{mine.has(l.price.toFixed(3)) && '● '}{(l.price * 100).toFixed(1)}</span>
       <span className="relative text-right">{n2(l.size)}</span>
@@ -150,7 +149,7 @@ function OrderBook({ feed, onPick }: { feed: Feed; onPick: (p: number) => void }
       ) : (
         <>
           {asks.map((l) => row(l, 'ask'))}
-          <div className="my-1 flex items-center justify-between border-y border-line bg-black/[0.02] px-3 py-1.5 text-[13px] tabular-nums">
+          <div className="my-1 flex items-center justify-between border-y border-line bg-tint/[0.03] px-3 py-1.5 text-[13px] tabular-nums">
             <span className="font-semibold">{c1(feed.price)}</span>
             <span className="text-muted">spread {((book.spread) * 100).toFixed(1)}¢</span>
           </div>
@@ -186,7 +185,7 @@ function OrderForm({ feed, price, setPrice }: { feed: Feed; price: number | null
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const book = perpsBook(x.fs, feed.result, x.acct)
+  const book = x.book(feed.result)
   const h = health(x.acct, x.fs)
   const buy = side === 'long'
   const levels = buy ? book.asks : book.bids
@@ -219,13 +218,13 @@ function OrderForm({ feed, price, setPrice }: { feed: Feed; price: number | null
     if (kind === 'event') {
       const trig: TriggerOn = on === 'nextScoreBy' ? { kind: on, side: nextBy } : on === 'scoreIs' ? { kind: on, home: Number(scoreH) || 0, away: Number(scoreA) || 0 } : { kind: on } as TriggerOn
       const t = { result: feed.result, on: trig, do: act === 'close' ? { kind: 'close' as const } : { kind: 'open' as const, side, size }, slippage: 0.05 }
-      r = await x.run(triggerText(t, names, feed.short), act === 'close' ? 0 : margin, (a, via) => addTrigger(a, x.fs, { ...t, via }))
+      r = await x.act(triggerText(t, names, feed.short), act === 'close' ? 0 : margin, { kind: 'trigger', ...t })
     } else {
       const tpN = tp ? Number(tp) / 100 : null, slN = sl ? Number(sl) / 100 : null
-      r = await x.run(`${side} ${size} ${feed.short} ${kind}${kind === 'limit' ? ` @ ${limitPrice}` : ''}`, reduceOnly ? 0 : margin + fee, (a, via) => placePerp(a, x.fs, {
+      r = await x.act(`${side} ${size} ${feed.short} ${kind}${kind === 'limit' ? ` @ ${limitPrice}` : ''}`, reduceOnly ? 0 : margin + fee, { kind: 'perp', order: {
         result: feed.result, side: buy ? 'buy' : 'sell', size, type: kind, price: kind === 'limit' ? limitPrice : undefined,
-        reduceOnly, postOnly, tp: tpsl ? tpN : undefined, sl: tpsl ? slN : undefined, via,
-      }))
+        reduceOnly, postOnly, tp: tpsl ? tpN : undefined, sl: tpsl ? slN : undefined, via: 'wallet',
+      } })
     }
     setBusy(false)
     if (!r.ok) setError(r.message)
@@ -235,7 +234,7 @@ function OrderForm({ feed, price, setPrice }: { feed: Feed; price: number | null
   const ready = kind === 'event' ? act === 'close' || size > 0 : size > 0
   return (
     <section aria-label="Order" className="puff rounded-[24px] p-4">
-      <div className="grid grid-cols-2 gap-1.5 rounded-[14px] bg-black/[0.04] p-1">
+      <div className="grid grid-cols-2 gap-1.5 rounded-[14px] bg-tint/[0.05] p-1">
         {(['long', 'short'] as const).map((s) => (
           <button key={s} onClick={() => setSide(s)} aria-pressed={side === s}
             className={clsx('h-10 rounded-[11px] text-[15px] font-semibold capitalize', side === s ? (s === 'long' ? 'pill-yes' : 'pill-no') : 'text-muted')}>{s}</button>
@@ -298,7 +297,7 @@ function OrderForm({ feed, price, setPrice }: { feed: Feed; price: number | null
             <span className="text-[13px] text-muted tabular-nums">{money(notional)}</span>
           </div>
           <div className="mt-3">
-            <input type="range" min={0} max={100} step={5} value={pctUsed} onChange={(e) => setFromPct(Number(e.target.value))} aria-label="Share of buying power" className="w-full accent-[#177AEB]" />
+            <input type="range" min={0} max={100} step={5} value={pctUsed} onChange={(e) => setFromPct(Number(e.target.value))} aria-label="Share of buying power" className="w-full accent-accent" />
             <div className="flex justify-between text-[11px] text-muted tabular-nums"><span>0%</span><span>{pctUsed}% of buying power</span><span>5x</span></div>
           </div>
         </>
@@ -306,9 +305,9 @@ function OrderForm({ feed, price, setPrice }: { feed: Feed; price: number | null
 
       {kind !== 'event' && (
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-[13px]">
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} className="accent-[#177AEB]" /> Reduce only</label>
-          {kind === 'limit' && <label className="flex items-center gap-1.5"><input type="checkbox" checked={postOnly} onChange={(e) => setPostOnly(e.target.checked)} className="accent-[#177AEB]" /> Post only</label>}
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={tpsl} onChange={(e) => setTpslOpen(e.target.checked)} className="accent-[#177AEB]" /> TP / SL</label>
+          <label className="flex items-center gap-1.5"><input type="checkbox" checked={reduceOnly} onChange={(e) => setReduceOnly(e.target.checked)} className="accent-accent" /> Reduce only</label>
+          {kind === 'limit' && <label className="flex items-center gap-1.5"><input type="checkbox" checked={postOnly} onChange={(e) => setPostOnly(e.target.checked)} className="accent-accent" /> Post only</label>}
+          <label className="flex items-center gap-1.5"><input type="checkbox" checked={tpsl} onChange={(e) => setTpslOpen(e.target.checked)} className="accent-accent" /> TP / SL</label>
         </div>
       )}
       {tpsl && kind !== 'event' && (
@@ -390,12 +389,12 @@ function Health() {
     <section aria-label="Account health" className="flat rounded-[20px] p-4">
       <div className="flex items-center justify-between">
         <p className="text-[13px] text-muted">Cross account</p>
-        <span className={clsx('rounded-full px-2 py-0.5 text-[12px] font-semibold', h.tier === 0 ? 'bg-up/10 text-up' : h.tier <= 2 ? 'bg-[#fff4e5] text-[#8a4b00]' : 'bg-down/10 text-down')}>
+        <span className={clsx('rounded-full px-2 py-0.5 text-[12px] font-semibold', h.tier === 0 ? 'bg-up/10 text-up' : h.tier <= 2 ? 'bg-warn/10 text-warn' : 'bg-down/10 text-down')}>
           {TIER_LABEL[h.tier]}
         </span>
       </div>
-      <div className="mt-3 h-2 overflow-hidden rounded-full bg-black/[0.06]" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Collateral against initial margin">
-        <div className={clsx('h-full rounded-full transition-[width]', h.tier === 0 ? 'bg-up' : h.tier <= 2 ? 'bg-[#e8a33d]' : 'bg-down')} style={{ width: `${pct}%` }} />
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-tint/[0.08]" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Collateral against initial margin">
+        <div className={clsx('h-full rounded-full transition-[width]', h.tier === 0 ? 'bg-up' : h.tier <= 2 ? 'bg-warn' : 'bg-down')} style={{ width: `${pct}%` }} />
       </div>
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-[13px]">
         <div><dt className="text-muted">Collateral</dt><dd className="font-medium tabular-nums">{money(h.ec)}</dd></div>
@@ -441,7 +440,7 @@ function Positions() {
   const x = useExchange()
   const [edit, setEdit] = useState<Result | null>(null)
   if (!x.acct.cross.length && !x.acct.isolated.length) return <Empty>No positions yet.</Empty>
-  const close = (r: Result, share = 1) => void x.run(`close ${share} ${r}`, 0, (a, via) => closePerp(a, x.fs, r, via, share))
+  const close = (r: Result, share = 1) => void x.act(`close ${share} ${r}`, 0, { kind: 'close', result: r, share })
   return (
     <table className="w-full min-w-[720px] text-[13px] tabular-nums">
       <thead className="text-left text-[12px] text-muted">
@@ -476,7 +475,7 @@ function Positions() {
               <td>{c1(i.entry)}</td><td>{c1(markOf(x.fs, i.result))}</td><td className="text-muted">{i.covered ? 'Never' : '-'}</td>
               <td className={ih.upnl >= 0 ? 'text-up' : 'text-down'}>{money(ih.upnl, true)}</td>
               <td>{money(i.funding, true)}</td><td className="text-muted">{money(i.collateral)} held</td>
-              <td className="text-right"><button onClick={() => void x.run(`close ${i.id}`, 0, (a, via) => closeIsolated(a, x.fs, i.id, via))} className="pill h-8 rounded-full px-3 text-[12px] font-medium">Close</button></td>
+              <td className="text-right"><button onClick={() => void x.act(`close ${i.id}`, 0, { kind: 'closeIso', id: i.id })} className="pill h-8 rounded-full px-3 text-[12px] font-medium">Close</button></td>
             </tr>
           )
         })}
@@ -492,7 +491,7 @@ function TpSl({ p, done }: { p: Position; done: () => void }) {
   return (
     <form className="flex items-center gap-1" onSubmit={(e) => {
       e.preventDefault()
-      void x.run(`tpsl ${p.result}`, 0, (a) => ({ a: setTpSl(a, p.result, tp ? Number(tp) / 100 : null, sl ? Number(sl) / 100 : null), ok: true, message: 'TP / SL set' })).then(done)
+      void x.act(`tpsl ${p.result}`, 0, { kind: 'tpsl', result: p.result, tp: tp ? Number(tp) / 100 : null, sl: sl ? Number(sl) / 100 : null }).then(done)
     }}>
       <input aria-label="Take profit, cents" placeholder="TP" value={tp} onChange={(e) => setTp(e.target.value)} className="well h-7 w-14 rounded-md px-1.5 text-[12px]" />
       <input aria-label="Stop loss, cents" placeholder="SL" value={sl} onChange={(e) => setSl(e.target.value)} className="well h-7 w-14 rounded-md px-1.5 text-[12px]" />
@@ -509,7 +508,7 @@ function Orders() {
       {x.acct.orders.map((o) => (
         <li key={o.id} className="flex items-center justify-between py-2.5">
           <span><span className={o.side === 'buy' ? 'text-up' : 'text-down'}>{o.side === 'buy' ? 'Bid' : 'Offer'}</span> {n2(o.size)} {name(x, o.result)} at {c1(o.price)}{o.reduceOnly && <span className="text-muted"> · reduce only</span>}</span>
-          <button onClick={() => void x.run(`cancel ${o.id}`, 0, (a) => ({ a: cancelOrder(a, o.id), ok: true, message: 'Cancelled' }))} className="pill h-8 rounded-full px-3 text-[12px] font-medium">Cancel</button>
+          <button onClick={() => void x.act(`cancel ${o.id}`, 0, { kind: 'cancelOrder', id: o.id })} className="pill h-8 rounded-full px-3 text-[12px] font-medium">Cancel</button>
         </li>
       ))}
     </ul>
@@ -525,9 +524,9 @@ function Triggers() {
       {x.acct.triggers.map((t) => (
         <li key={t.id} className="flex items-center justify-between gap-3 py-2.5">
           <span>{triggerText(t, { home: g.home.short, away: g.away.short }, name(x, t.result))}
-            <span className={clsx('ml-2 rounded px-1.5 py-0.5 text-[11px] font-medium', t.waiting ? 'bg-[#fff4e5] text-[#8a4b00]' : 'bg-black/[0.05] text-muted')}>{t.waiting ? 'Fired, waiting for a Live price' : 'Armed'}</span>
+            <span className={clsx('ml-2 rounded px-1.5 py-0.5 text-[11px] font-medium', t.waiting ? 'bg-warn/10 text-warn' : 'bg-tint/[0.06] text-muted')}>{t.waiting ? 'Fired, waiting for a Live price' : 'Armed'}</span>
           </span>
-          <button onClick={() => void x.run(`cancel ${t.id}`, 0, (a) => ({ a: cancelTrigger(a, t.id), ok: true, message: 'Trigger cancelled' }))} className="pill h-8 shrink-0 rounded-full px-3 text-[12px] font-medium">Cancel</button>
+          <button onClick={() => void x.act(`cancel ${t.id}`, 0, { kind: 'cancelTrigger', id: t.id })} className="pill h-8 shrink-0 rounded-full px-3 text-[12px] font-medium">Cancel</button>
         </li>
       ))}
     </ul>

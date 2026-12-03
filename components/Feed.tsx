@@ -36,7 +36,7 @@ export function Feed({ events, positions }: { events: FeedEvent[]; positions: Un
         {tabs.map((f) => <Chip key={f.id} on={on === f.id} onClick={() => { setFilter(f.id); setMore(1) }}>{f.label}</Chip>)}
       </ChipRow>
       {!list.length && <p className="py-6 text-sm text-muted">Nothing yet that touches what you hold.</p>}
-      <ol className="relative space-y-1 before:absolute before:bottom-6 before:left-[17px] before:top-6 before:w-px before:bg-black/[0.05]">
+      <ol className="relative space-y-1 before:absolute before:bottom-6 before:left-[17px] before:top-6 before:w-px before:bg-tint/[0.06]">
         {list.slice(0, FIRST * more).map((e) => <li key={e.id} className="animate-line-in"><Entry e={e} mine={affects(e, held)} /></li>)}
       </ol>
       {list.length > FIRST * more && (
@@ -55,7 +55,7 @@ const time = (iso: string) => {
 function Entry({ e, mine }: { e: FeedEvent; mine: boolean }) {
   const body = (
     <div className={clsx('flex gap-3.5 rounded-[14px] py-2.5')}>
-      <span className="relative z-10 h-fit rounded-[30%] ring-4 ring-white"><SourceIcon source={e.source} kind={e.kind} size={36} /></span>
+      <span className="relative z-10 h-fit rounded-[30%] ring-4 ring-surface"><SourceIcon source={e.source} kind={e.kind} size={36} /></span>
       <div className="min-w-0 flex-1">
         <p className={clsx('text-[15px] leading-snug', e.kind === 'score' || e.kind === 'word' || e.kind === 'move' ? 'font-medium text-ink' : 'font-medium text-second')}>{e.title}</p>
         <p className="mt-0.5 text-xs text-muted tabular-nums" suppressHydrationWarning>
@@ -64,7 +64,7 @@ function Entry({ e, mine }: { e: FeedEvent; mine: boolean }) {
         </p>
       </div>
       {e.kind === 'move' && e.from !== undefined && e.to !== undefined && (
-        <span className="h-fit shrink-0 rounded-full bg-page px-2.5 py-1 text-[13px] font-medium tabular-nums">
+        <span className="h-fit shrink-0 rounded-full bg-tint/[0.06] px-2.5 py-1 text-[13px] font-medium tabular-nums">
           {e.to > e.from ? '+' : '-'}{Math.round(Math.abs(e.to - e.from) * 100)}¢
         </span>
       )}
@@ -78,6 +78,6 @@ function Entry({ e, mine }: { e: FeedEvent; mine: boolean }) {
     </div>
   )
   return e.url && e.kind === 'news'
-    ? <a href={e.url} target="_blank" rel="noopener noreferrer" className="-mx-2 block rounded-[14px] px-2 hover:bg-black/[0.03]">{body}</a>
+    ? <a href={e.url} target="_blank" rel="noopener noreferrer" className="-mx-2 block rounded-[14px] px-2 hover:bg-tint/[0.04]">{body}</a>
     : body
 }

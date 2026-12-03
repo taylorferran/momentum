@@ -19,7 +19,7 @@ export function Intel({ i }: { i: WordIntel }) {
       {i.past && i.past.total > 0 && (
         <p className="flex flex-wrap items-center gap-1.5 text-second">
           Said in {i.past.said} of {i.past.total} past {i.past.total === 1 ? 'market' : 'markets'}
-          {i.past.recent.map((y, n) => <span key={n} className={clsx('flex size-5 items-center justify-center rounded text-[10px] font-medium', y ? 'bg-up text-white' : 'bg-black/[0.06] text-muted')}>{y ? 'Y' : 'N'}</span>)}
+          {i.past.recent.map((y, n) => <span key={n} className={clsx('flex size-5 items-center justify-center rounded text-[10px] font-medium', y ? 'bg-up text-page' : 'bg-tint/[0.08] text-muted')}>{y ? 'Y' : 'N'}</span>)}
         </p>
       )}
       {i.headlines.length > 0 ? (

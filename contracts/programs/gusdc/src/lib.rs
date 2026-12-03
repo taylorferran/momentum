@@ -1,7 +1,8 @@
-//! gUSDC: Gameday's devnet dollar. A plain SPL token (6 decimals) whose mint authority is this
+//! gUSDC: Momentum's devnet dollar. A plain SPL token (6 decimals) whose mint authority is this
 //! program. The admin (the keeper's key) can mint any amount for house liquidity; anyone can take
 //! the faucet once a day.
 use anchor_lang::prelude::*;
+use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount};
 
 declare_id!("84RWTE3Xw1a8LCrPwKzzbWAR4adJc6tKqw8uDRdFTRd5");
@@ -132,20 +133,24 @@ pub struct AdminMint<'info> {
 
 #[derive(Accounts)]
 pub struct Faucet<'info> {
-    #[account(mut)]
     pub user: Signer<'info>,
-    #[account(seeds = [b"config"], bump = config.bump, has_one = mint)]
-    pub config: Account<'info, Config>,
+    /// Funds the rent of the claim record and the wallet's token account (made here if missing):
+    /// the user, or a fee payer such as Kora, so a new wallet needs no SOL.
     #[account(mut)]
-    pub mint: Account<'info, Mint>,
-    #[account(mut, token::mint = mint, token::authority = user)]
-    pub to: Account<'info, TokenAccount>,
+    pub payer: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = mint)]
+    pub config: Box<Account<'info, Config>>,
+    #[account(mut)]
+    pub mint: Box<Account<'info, Mint>>,
+    #[account(init_if_needed, payer = payer, associated_token::mint = mint, associated_token::authority = user)]
+    pub to: Box<Account<'info, TokenAccount>>,
     #[account(
-        init_if_needed, payer = user, space = 8 + FaucetClaim::INIT_SPACE,
+        init_if_needed, payer = payer, space = 8 + FaucetClaim::INIT_SPACE,
         seeds = [b"claim", user.key().as_ref()], bump,
     )]
-    pub claim: Account<'info, FaucetClaim>,
+    pub claim: Box<Account<'info, FaucetClaim>>,
     pub token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
 }
 

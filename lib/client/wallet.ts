@@ -70,8 +70,9 @@ export async function signMessage(c: Connected, message: string): Promise<Uint8A
 const chainFor = (w: Wallet) =>
   CLUSTER === 'devnet' ? 'solana:devnet' : w.name === 'Phantom' ? 'solana:mainnet-beta' : 'solana:mainnet'
 
-export async function signTransaction(c: Connected, tx: Uint8Array): Promise<Uint8Array> {
-  const [r] = await features(c.wallet)[SIGN_TX].signTransaction({ transaction: tx, account: c.account, chain: chainFor(c.wallet) })
+/** `chain` overrides the Mentioned cluster: Momentum's own programs are on devnet. */
+export async function signTransaction(c: Connected, tx: Uint8Array, chain?: 'solana:devnet'): Promise<Uint8Array> {
+  const [r] = await features(c.wallet)[SIGN_TX].signTransaction({ transaction: tx, account: c.account, chain: chain ?? chainFor(c.wallet) })
   if (!r) throw new Error('The wallet returned no transaction')
   return r.signedTransaction
 }

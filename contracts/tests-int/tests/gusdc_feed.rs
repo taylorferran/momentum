@@ -3,16 +3,18 @@ mod common;
 use common::*;
 use solana_sdk::signature::{Keypair, Signer};
 
-fn faucet_ix(env: &Env, user: &Keypair, to: solana_sdk::pubkey::Pubkey) -> solana_sdk::instruction::Instruction {
+fn faucet_ix(env: &Env, user: &Keypair, payer: &Keypair, to: solana_sdk::pubkey::Pubkey) -> solana_sdk::instruction::Instruction {
     ix(
         gusdc::ID,
         gusdc::accounts::Faucet {
             user: user.pubkey(),
+            payer: payer.pubkey(),
             config: pda(&[b"config"], &gusdc::ID),
             mint: env.mint,
             to,
             claim: pda(&[b"claim", user.pubkey().as_ref()], &gusdc::ID),
             token_program: anchor_spl::token::ID,
+            associated_token_program: anchor_spl::associated_token::ID,
             system_program: solana_sdk::system_program::ID,
         },
         gusdc::instruction::Faucet {},
@@ -41,16 +43,18 @@ fn gusdc_admin_mints_anything_and_faucet_is_daily() {
     );
     env.fail(&[i], &[&whale]);
 
-    // Faucet: 100 a day.
-    let fan = env.user(0);
-    let fan_ata = env.ata(&fan.pubkey());
-    let i = faucet_ix(&env, &fan, fan_ata);
-    env.ok(&[i.clone()], &[&fan]);
+    // Faucet: 100 a day. A fee payer (Kora's role) pays the fees and the rent of the fan's token
+    // account, which the faucet makes: the fan holds no SOL at all.
+    let fan = Keypair::new();
+    let relayer = env.user(0);
+    let fan_ata = anchor_spl::associated_token::get_associated_token_address(&fan.pubkey(), &env.mint);
+    let i = faucet_ix(&env, &fan, &relayer, fan_ata);
+    env.ok(&[i.clone()], &[&relayer, &fan]);
     assert_eq!(env.balance(&fan_ata), 100 * USDC);
-    let logs = env.fail(&[i.clone()], &[&fan]);
+    let logs = env.fail(&[i.clone()], &[&relayer, &fan]);
     assert!(logs.contains("AlreadyClaimedToday"), "{logs}");
     env.set_time(T0 + 86_400);
-    env.ok(&[i], &[&fan]);
+    env.ok(&[i], &[&relayer, &fan]);
     assert_eq!(env.balance(&fan_ata), 200 * USDC);
 }
 

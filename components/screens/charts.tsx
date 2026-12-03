@@ -20,7 +20,7 @@ export function Sparkline({ pts, className, w = 60, h = 20, stroke }: { pts: rea
   if (!view) return null
   return (
     <svg viewBox={`0 0 ${w} ${h}`} style={{ width: w, height: h }} className={clsx('shrink-0 overflow-visible', className)} aria-hidden>
-      <path d={view.d} fill="none" stroke={stroke ?? (view.up ? '#3DA046' : '#DC3C39')} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <path d={view.d} fill="none" stroke={stroke ?? (view.up ? 'var(--color-up)' : 'var(--color-down)')} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
     </svg>
   )
 }
@@ -88,13 +88,13 @@ export function LineChart({ pts, fmt, zero, pins = [], className, label, levels 
       <div ref={box} role="img" aria-label={label} className="relative size-full touch-pan-y select-none overflow-hidden rounded-[24px] border border-line"
         onPointerMove={read} onPointerDown={read} onPointerLeave={() => setAt(null)}>
         <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="absolute inset-0 size-full" aria-hidden>
-          {zero && <line x1={0} x2={w} y1={view.y(0)} y2={view.y(0)} stroke="#d8d8df" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />}
-          <path d={view.d} fill="none" stroke="#177AEB" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+          {zero && <line x1={0} x2={w} y1={view.y(0)} y2={view.y(0)} stroke="var(--color-faint)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />}
+          <path d={view.d} fill="none" stroke="var(--color-accent)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
           {levels.map((l) => <line key={l.label} x1={0} x2={w} y1={view.y(l.v)} y2={view.y(l.v)} stroke={l.color} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />)}
-          {at !== null && <line x1={view.x(at)} x2={view.x(at)} y1={0} y2={h} stroke="#c9c9d0" vectorEffect="non-scaling-stroke" />}
+          {at !== null && <line x1={view.x(at)} x2={view.x(at)} y1={0} y2={h} stroke="var(--color-faint)" vectorEffect="non-scaling-stroke" />}
         </svg>
         {levels.map((l) => (
-          <span key={l.label} className="pointer-events-none absolute right-2 -translate-y-full rounded px-1 text-[11px] font-medium tabular-nums" style={{ top: view.y(l.v) - 1, color: l.color, background: '#ffffffd9' }}>
+          <span key={l.label} className="pointer-events-none absolute right-2 -translate-y-full rounded px-1 text-[11px] font-medium tabular-nums" style={{ top: view.y(l.v) - 1, color: l.color, background: 'color-mix(in srgb, var(--color-surface) 88%, transparent)' }}>
             {l.label} {fmt(l.v)}
           </span>
         ))}
@@ -105,9 +105,9 @@ export function LineChart({ pts, fmt, zero, pins = [], className, label, levels 
           return (
             <button key={p.event.id} type="button" onClick={(e) => { e.stopPropagation(); setOpen(open === p.event.id ? null : p.event.id) }}
               aria-pressed={open === p.event.id}
-              className={clsx('absolute z-10 flex h-6 max-w-[9rem] -translate-x-1/2 items-center gap-1 rounded-md py-0.5 pl-0.5 pr-1.5 text-[12px] font-medium shadow-[0_1px_2px_#00000014,0_0_0_1px_#0000000f]',
+              className={clsx('absolute z-10 flex h-6 max-w-[9rem] -translate-x-1/2 items-center gap-1 rounded-md py-0.5 pl-0.5 pr-1.5 text-[12px] font-medium shadow-sm ring-1 ring-tint/10',
                 above ? '-translate-y-[calc(100%+6px)]' : 'translate-y-[6px]',
-                open === p.event.id ? 'bg-ink text-white' : 'bg-[#ececef] text-ink')}
+                open === p.event.id ? 'bg-ink text-page' : 'bg-track text-ink')}
               style={{ left: Math.min(Math.max(view.x(p.t), 60), w - 60), top: view.y(v) }}>
               <SourceIcon source={p.event.source} kind={p.event.kind} size={18} />
               <span className="truncate">{p.event.title}</span>
@@ -115,7 +115,7 @@ export function LineChart({ pts, fmt, zero, pins = [], className, label, levels 
           )
         })}
         {at !== null && hv !== null && (
-          <span className="pointer-events-none absolute top-3 z-20 -translate-x-1/2 rounded-md bg-ink px-2 py-1 text-[12px] font-medium text-white tabular-nums"
+          <span className="pointer-events-none absolute top-3 z-20 -translate-x-1/2 rounded-md bg-ink px-2 py-1 text-[12px] font-medium text-page tabular-nums"
             style={{ left: Math.min(Math.max(view.x(at), 40), w - 40) }}>{fmt(hv)}</span>
         )}
       </div>

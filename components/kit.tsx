@@ -29,7 +29,7 @@ export function TextTabs<T extends string>({ value, options, onChange, label, cl
     <div role="tablist" aria-label={label} className={clsx('scrollbar-hide -mx-4 flex gap-4 overflow-x-auto px-4 md:gap-5', className)}>
       {options.map(([v, text, n]) => (
         <button key={v} role="tab" aria-selected={v === value} onClick={() => onChange(v)}
-          className={clsx('flex h-11 shrink-0 items-center gap-1.5 text-[22px] tracking-tight transition-colors md:text-[24px]', v === value ? 'text-ink' : 'text-[#a3a3a8] hover:text-second')}>
+          className={clsx('flex h-11 shrink-0 items-center gap-1.5 text-[22px] tracking-tight transition-colors md:text-[24px]', v === value ? 'text-ink' : 'text-dim hover:text-second')}>
           {text}
           {!!n && <span className="text-[13px] tabular-nums text-dim">{n}</span>}
         </button>

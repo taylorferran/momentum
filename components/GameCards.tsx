@@ -29,7 +29,7 @@ export function InfoCard({ game: g, info }: { game: Game; info: GameInfo | undef
             <dt className="text-muted">{g[s].short}{info.records[s] ? `, ${info.records[s]}` : ''}</dt>
             <dd className="flex gap-1" aria-label={`Last games: ${info.form?.[s] ?? 'unknown'}`}>
               {[...(info.form?.[s] ?? '')].slice(0, 5).map((r, i) => (
-                <span key={i} className={`flex size-6 items-center justify-center rounded-full text-[10px] font-medium ${r === 'W' ? 'pill-on' : 'bg-black/[0.06] text-muted'}`}>{r}</span>
+                <span key={i} className={`flex size-6 items-center justify-center rounded-full text-[10px] font-medium ${r === 'W' ? 'pill-on' : 'bg-tint/[0.08] text-muted'}`}>{r}</span>
               ))}
             </dd>
           </div>

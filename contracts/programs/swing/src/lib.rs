@@ -6,6 +6,10 @@
 //! order is the same book seen the other way round. A fill settles as a normal match, a mint or a
 //! merge. The taker is settled in the same instruction; makers are credited to their
 //! `SwingBalance` (passed as remaining accounts) and `claim` it later.
+//!
+//! A trader can also trade from a Perps trading account (`place_order_acct`): the order is paid
+//! from that account by CPI, the shares are held for them here, and `settle` pays the account
+//! once the window is decided. One deposit then covers Swing and Perps.
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Burn, Mint, MintTo, Token, TokenAccount, Transfer};
 use book::{Book, BookError, MatchEnv, NewOrder, Order, OrderKind as BookKind, SelfTrade as BookSelfTrade, Side};
@@ -173,179 +177,30 @@ pub mod swing {
     pub fn place_order<'info>(ctx: Context<'_, '_, 'info, 'info, PlaceOrder<'info>>, args: PlaceOrderArgs) -> Result<()> {
         let now = Clock::get()?;
         let a = &ctx.accounts;
-        let m = &a.market;
-        require!(!a.config.paused, SwingError::Paused);
-        require!(m.status == STATUS_TRADING && now.unix_timestamp < m.end_ts, SwingError::NotTrading);
-        require!(args.shares > 0, SwingError::BadParams);
-
-        let market_order = args.kind == OrderType::Market;
-        let token_price = if market_order {
-            if args.action == Action::Buy { 99 } else { 1 }
-        } else {
-            args.price
-        };
-        require!((1..=99).contains(&token_price), SwingError::BadPrice);
-        let (side, book_price, tag) = match (args.action, args.outcome) {
-            (Action::Buy, Outcome::Up) => (Side::Bid, token_price as u32, TAG_BUY_UP),
-            (Action::Sell, Outcome::Up) => (Side::Ask, token_price as u32, TAG_SELL_UP),
-            (Action::Buy, Outcome::Down) => (Side::Ask, 100 - token_price as u32, TAG_BUY_DOWN),
-            (Action::Sell, Outcome::Down) => (Side::Bid, 100 - token_price as u32, TAG_SELL_DOWN),
-        };
-        let lots = args.shares;
+        let o = prepare(&a.config, &a.market, &args, now.unix_timestamp)?;
         let user = a.user.key();
 
         // Escrow the whole order up front.
-        let esc = escrow_of(tag, book_price, lots)?;
-        match tag {
-            TAG_BUY_UP | TAG_BUY_DOWN => transfer_user(&a.token_program, &a.user_usdc, &a.vault, &a.user, esc.usdc)?,
-            TAG_SELL_UP => transfer_user(&a.token_program, &a.user_up, &a.up_escrow, &a.user, esc.up)?,
-            _ => transfer_user(&a.token_program, &a.user_down, &a.down_escrow, &a.user, esc.down)?,
+        match o.tag {
+            TAG_BUY_UP | TAG_BUY_DOWN => transfer_user(&a.token_program, &a.user_usdc, &a.vault, &a.user, o.esc.usdc)?,
+            TAG_SELL_UP => transfer_user(&a.token_program, &a.user_up, &a.up_escrow, &a.user, o.esc.up)?,
+            _ => transfer_user(&a.token_program, &a.user_down, &a.down_escrow, &a.user, o.esc.down)?,
         }
 
-        // Makers' balances.
-        let mut makers: Vec<Account<'info, SwingBalance>> = Vec::new();
-        for ai in ctx.remaining_accounts.iter() {
-            let b: Account<'info, SwingBalance> = Account::try_from(ai)?;
-            require_keys_eq!(b.market, m.key(), SwingError::WrongMarket);
-            makers.push(b);
-        }
-        let owners: Vec<[u8; 32]> = makers.iter().map(|b| b.owner.to_bytes()).collect();
-
-        let order = NewOrder {
-            owner: user.to_bytes(),
-            side,
-            kind: args.kind.into(),
-            price: book_price,
-            lots,
-            min_fill_lots: args.min_fill_shares,
-            last_valid_slot: args.last_valid_slot,
-            match_limit: args.match_limit,
-            self_trade: args.self_trade.into(),
-            tag,
-        };
-        let result = {
-            let mut data = a.book.try_borrow_mut_data()?;
-            let mut bk = Book::load(&mut data).map_err(book_err)?;
-            require!(bk.market() == m.key().to_bytes(), SwingError::WrongMarket);
-            let mut env = Env { user: user.to_bytes(), owners: &owners };
-            bk.place(&order, now.slot, (1, 99), &mut env).map_err(book_err)?
-        };
-
-        // Settle the fills.
-        let mut t = TakerFlows::default();
-        let mut credits: Vec<([u8; 32], Escrow)> = Vec::new();
-        let mut credit = |owner: [u8; 32], e: Escrow| match credits.iter_mut().find(|(o, _)| *o == owner) {
-            Some((_, c)) => c.add(e),
-            None => credits.push((owner, e)),
-        };
-        let taker_is_bid = side == Side::Bid;
-        for f in &result.fills {
-            let p = f.price as u64;
-            let n = f.lots;
-            let (bid_tag, ask_tag) = if taker_is_bid { (tag, f.maker_tag) } else { (f.maker_tag, tag) };
-            let shares = n * UNIT;
-            let usdc = |c: u64| c * n * CENT;
-            match (bid_tag, ask_tag) {
-                (TAG_BUY_UP, TAG_SELL_UP) => {
-                    if taker_is_bid {
-                        t.up_out += shares;
-                        credit(f.maker, Escrow::usdc(usdc(p)));
-                    } else {
-                        t.usdc_out += usdc(p);
-                        credit(f.maker, Escrow::up(shares));
-                    }
-                }
-                (TAG_BUY_UP, TAG_BUY_DOWN) => {
-                    if taker_is_bid {
-                        t.mint_up += shares;
-                        t.mint_down_escrow += shares;
-                        credit(f.maker, Escrow::down(shares));
-                    } else {
-                        t.mint_down += shares;
-                        t.mint_up_escrow += shares;
-                        credit(f.maker, Escrow::up(shares));
-                    }
-                }
-                (TAG_SELL_DOWN, TAG_SELL_UP) => {
-                    t.burn_pairs += shares;
-                    if taker_is_bid {
-                        t.usdc_out += usdc(100 - p);
-                        credit(f.maker, Escrow::usdc(usdc(p)));
-                    } else {
-                        t.usdc_out += usdc(p);
-                        credit(f.maker, Escrow::usdc(usdc(100 - p)));
-                    }
-                }
-                (TAG_SELL_DOWN, TAG_BUY_DOWN) => {
-                    if taker_is_bid {
-                        t.usdc_out += usdc(100 - p);
-                        credit(f.maker, Escrow::down(shares));
-                    } else {
-                        t.down_out += shares;
-                        credit(f.maker, Escrow::usdc(usdc(100 - p)));
-                    }
-                }
-                _ => return err!(SwingError::BadParams),
-            }
-            // Price improvement goes back to a buying taker.
-            match tag {
-                TAG_BUY_UP => t.usdc_out += usdc(book_price as u64 - p),
-                TAG_BUY_DOWN => t.usdc_out += usdc(p - book_price as u64),
-                _ => {}
-            }
-            t.fee += taker_fee(n, p, a.config.fee_rate_bps);
-            emit!(Filled {
-                market: m.key(),
-                maker: Pubkey::new_from_array(f.maker),
-                taker: user,
-                maker_order_id: f.maker_order_id,
-                maker_tag: f.maker_tag,
-                taker_tag: tag,
-                up_price_cents: f.price as u8,
-                shares: n,
-            });
-        }
-        // Expired or self-trade-cancelled resting orders go back to their owners' balances.
-        for r in &result.removed {
-            credit(r.order.owner, escrow_of(r.order.tag, r.order.price, r.order.lots)?);
-        }
-        // The incoming order's unfilled, unrested part comes straight back.
-        let back = escrow_of(tag, book_price, result.cancelled_lots)?;
-        t.usdc_out += back.usdc;
-        t.up_out += back.up;
-        t.down_out += back.down;
-
-        // Apply maker credits.
-        for (owner, e) in credits {
-            if owner == user.to_bytes() {
-                ctx.accounts.balance.credit(e);
-            } else {
-                let i = owners.iter().position(|o| *o == owner).ok_or(SwingError::MissingMaker)?;
-                makers[i].credit(e);
-            }
-        }
-        for b in makers.iter() {
-            b.exit(&crate::ID)?;
-        }
+        let mut makers = load_makers(ctx.remaining_accounts, a.market.key())?;
+        let x = match_order(&a.book, &a.market, a.config.fee_rate_bps, user, &o, &args, &makers, now.slot)?;
+        apply_credits(&x.credits, user, &mut ctx.accounts.balance, &mut makers)?;
 
         let a = &ctx.accounts;
         let m = &a.market;
         let tp = &a.token_program;
-        if t.burn_pairs > 0 {
-            burn_market(tp, m, &a.up_mint, &a.up_escrow, t.burn_pairs)?;
-            burn_market(tp, m, &a.down_mint, &a.down_escrow, t.burn_pairs)?;
-        }
+        let t = &x.t;
+        settle_pairs(tp, m, &a.up_mint, &a.down_mint, &a.up_escrow, &a.down_escrow, t)?;
         if t.mint_up > 0 {
             mint_market(tp, m, &a.up_mint, &a.user_up, t.mint_up)?;
         }
         if t.mint_down > 0 {
             mint_market(tp, m, &a.down_mint, &a.user_down, t.mint_down)?;
-        }
-        if t.mint_up_escrow > 0 {
-            mint_market(tp, m, &a.up_mint, &a.up_escrow, t.mint_up_escrow)?;
-        }
-        if t.mint_down_escrow > 0 {
-            mint_market(tp, m, &a.down_mint, &a.down_escrow, t.mint_down_escrow)?;
         }
         if t.up_out > 0 {
             transfer_market(tp, m, &a.up_escrow, &a.user_up, t.up_out)?;
@@ -365,17 +220,106 @@ pub mod swing {
         b.owner = user;
         b.market = market_key;
         b.bump = ctx.bumps.balance;
-        emit!(OrderPlaced {
-            market: market_key,
-            user,
-            order_id: result.posted.map(|o| o.order_id).unwrap_or(0),
-            tag,
-            up_price_cents: book_price as u8,
-            shares: lots,
-            filled: result.filled_lots,
-            rested: result.posted.map(|o| o.lots).unwrap_or(0),
-            fee: t.fee,
-        });
+        emit_placed(market_key, user, &o, &x);
+        Ok(())
+    }
+
+    /// Trade from a Perps trading account instead of the wallet: deposit once, trade Swing and
+    /// Perps from the same money. The account's owner or its trading key (the one-tap session key)
+    /// signs; `payer` funds the balance account's rent, so a fee payer such as Kora can cover it.
+    /// A buy is paid from the account (Perps' `swing_pay`); shares stay in this market's escrows,
+    /// recorded in the owner's `SwingBalance`; a sale's proceeds go straight back to the account,
+    /// and `settle` pays what is left once the window is decided. Takes liquidity only: nothing rests.
+    pub fn place_order_acct<'info>(ctx: Context<'_, '_, 'info, 'info, PlaceOrderAcct<'info>>, args: PlaceOrderArgs) -> Result<()> {
+        require!(
+            matches!(args.kind, OrderType::ImmediateOrCancel | OrderType::FillOrKill | OrderType::Market),
+            SwingError::TakeOnly
+        );
+        let now = Clock::get()?;
+        let a = &ctx.accounts;
+        let o = prepare(&a.config, &a.market, &args, now.unix_timestamp)?;
+        let user = a.trader.authority;
+
+        // Escrow: a buy is paid from the trading account; a sale spends shares already held here.
+        if o.esc.usdc > 0 {
+            pay_from_account(a, o.esc.usdc)?;
+        }
+        {
+            let b = &mut ctx.accounts.balance;
+            b.up = b.up.checked_sub(o.esc.up).ok_or(SwingError::NotEnoughShares)?;
+            b.down = b.down.checked_sub(o.esc.down).ok_or(SwingError::NotEnoughShares)?;
+        }
+
+        let a = &ctx.accounts;
+        let mut makers = load_makers(ctx.remaining_accounts, a.market.key())?;
+        let x = match_order(&a.book, &a.market, a.config.fee_rate_bps, user, &o, &args, &makers, now.slot)?;
+        apply_credits(&x.credits, user, &mut ctx.accounts.balance, &mut makers)?;
+
+        let a = &ctx.accounts;
+        let m = &a.market;
+        let tp = &a.token_program;
+        let t = &x.t;
+        settle_pairs(tp, m, &a.up_mint, &a.down_mint, &a.up_escrow, &a.down_escrow, t)?;
+        // Shares bought stay in the escrows (minted there, or simply left there), held for the owner.
+        if t.mint_up > 0 {
+            mint_market(tp, m, &a.up_mint, &a.up_escrow, t.mint_up)?;
+        }
+        if t.mint_down > 0 {
+            mint_market(tp, m, &a.down_mint, &a.down_escrow, t.mint_down)?;
+        }
+        // Money: what came back less the fee goes to the account; a fee bigger than that comes from it.
+        if t.usdc_out > t.fee {
+            credit_account(tp, m, &a.vault, &a.trader.to_account_info(), &a.perps_config, &a.perps_vault, &a.perps_program, t.usdc_out - t.fee)?;
+        } else if t.fee > t.usdc_out {
+            pay_from_account(a, t.fee - t.usdc_out)?;
+        }
+        if t.fee > 0 {
+            transfer_market(tp, m, &a.vault, &a.treasury, t.fee)?;
+        }
+
+        let market_key = m.key();
+        let b = &mut ctx.accounts.balance;
+        b.up = b.up.checked_add(t.mint_up + t.up_out).ok_or(SwingError::Overflow)?;
+        b.down = b.down.checked_add(t.mint_down + t.down_out).ok_or(SwingError::Overflow)?;
+        b.owner = user;
+        b.market = market_key;
+        b.bump = ctx.bumps.balance;
+        emit_placed(market_key, user, &o, &x);
+        Ok(())
+    }
+
+    /// Anyone, once a window is decided: pay what a wallet holds in it into that wallet's Perps
+    /// trading account (portfolio 0, the cross account). Shares are burned from the escrows at $1,
+    /// $0 or 50c, plus any money credited to the balance. The keeper runs this for every holder,
+    /// so winnings arrive on their own.
+    pub fn settle(ctx: Context<Settle>) -> Result<()> {
+        let a = &ctx.accounts;
+        let m = &a.market;
+        let (up_num, down_num) = match m.status {
+            STATUS_UP => (2u128, 0u128),
+            STATUS_DOWN => (0, 2),
+            STATUS_HALF => (1, 1),
+            _ => return err!(SwingError::NotResolved),
+        };
+        let (usdc, up, down) = (a.balance.usdc, a.balance.up, a.balance.down);
+        let tp = &a.token_program;
+        if up > 0 {
+            burn_market(tp, m, &a.up_mint, &a.up_escrow, up)?;
+        }
+        if down > 0 {
+            burn_market(tp, m, &a.down_mint, &a.down_escrow, down)?;
+        }
+        let won = u64::try_from((up as u128 * up_num + down as u128 * down_num) / 2).map_err(|_| SwingError::Overflow)?;
+        let pay = usdc.checked_add(won).ok_or(SwingError::Overflow)?;
+        if pay > 0 {
+            credit_account(tp, m, &a.vault, &a.trader.to_account_info(), &a.perps_config, &a.perps_vault, &a.perps_program, pay)?;
+        }
+        let market_key = m.key();
+        let b = &mut ctx.accounts.balance;
+        b.usdc = 0;
+        b.up = 0;
+        b.down = 0;
+        emit!(Settled { market: market_key, user: b.owner, up, down, paid: pay });
         Ok(())
     }
 
@@ -568,6 +512,284 @@ pub fn escrow_of(tag: u32, price: u32, lots: u64) -> Result<Escrow> {
 pub fn taker_fee(shares: u64, price_cents: u64, fee_rate_bps: u16) -> u64 {
     let num = shares as u128 * fee_rate_bps as u128 * price_cents as u128 * (100 - price_cents) as u128;
     num.div_ceil(100) as u64
+}
+
+/// An incoming order, checked and priced on the book.
+struct Prepared {
+    side: Side,
+    book_price: u32,
+    tag: u32,
+    lots: u64,
+    /// What the whole order escrows up front.
+    esc: Escrow,
+}
+
+fn prepare(cfg: &SwingConfig, m: &SwingMarket, args: &PlaceOrderArgs, now: i64) -> Result<Prepared> {
+    require!(!cfg.paused, SwingError::Paused);
+    require!(m.status == STATUS_TRADING && now < m.end_ts, SwingError::NotTrading);
+    require!(args.shares > 0, SwingError::BadParams);
+    let token_price = if args.kind == OrderType::Market {
+        if args.action == Action::Buy { 99 } else { 1 }
+    } else {
+        args.price
+    };
+    require!((1..=99).contains(&token_price), SwingError::BadPrice);
+    let (side, book_price, tag) = match (args.action, args.outcome) {
+        (Action::Buy, Outcome::Up) => (Side::Bid, token_price as u32, TAG_BUY_UP),
+        (Action::Sell, Outcome::Up) => (Side::Ask, token_price as u32, TAG_SELL_UP),
+        (Action::Buy, Outcome::Down) => (Side::Ask, 100 - token_price as u32, TAG_BUY_DOWN),
+        (Action::Sell, Outcome::Down) => (Side::Bid, 100 - token_price as u32, TAG_SELL_DOWN),
+    };
+    let esc = escrow_of(tag, book_price, args.shares)?;
+    Ok(Prepared { side, book_price, tag, lots: args.shares, esc })
+}
+
+/// The makers' balance accounts, passed as remaining accounts.
+fn load_makers<'info>(ras: &'info [AccountInfo<'info>], market: Pubkey) -> Result<Vec<Account<'info, SwingBalance>>> {
+    let mut makers: Vec<Account<'info, SwingBalance>> = Vec::with_capacity(ras.len());
+    for ai in ras.iter() {
+        let b: Account<'info, SwingBalance> = Account::try_from(ai)?;
+        require_keys_eq!(b.market, market, SwingError::WrongMarket);
+        makers.push(b);
+    }
+    Ok(makers)
+}
+
+struct Matched {
+    t: TakerFlows,
+    credits: Vec<([u8; 32], Escrow)>,
+    filled: u64,
+    posted: Option<Order>,
+}
+
+/// Match the order on the book and work out what moves: the taker's flows and each maker's credit.
+#[allow(clippy::too_many_arguments)]
+fn match_order(
+    book: &UncheckedAccount,
+    m: &Account<SwingMarket>,
+    fee_rate_bps: u16,
+    user: Pubkey,
+    o: &Prepared,
+    args: &PlaceOrderArgs,
+    makers: &[Account<SwingBalance>],
+    slot: u64,
+) -> Result<Matched> {
+    let owners: Vec<[u8; 32]> = makers.iter().map(|b| b.owner.to_bytes()).collect();
+    let order = NewOrder {
+        owner: user.to_bytes(),
+        side: o.side,
+        kind: args.kind.into(),
+        price: o.book_price,
+        lots: o.lots,
+        min_fill_lots: args.min_fill_shares,
+        last_valid_slot: args.last_valid_slot,
+        match_limit: args.match_limit,
+        self_trade: args.self_trade.into(),
+        tag: o.tag,
+    };
+    let result = {
+        let mut data = book.try_borrow_mut_data()?;
+        let mut bk = Book::load(&mut data).map_err(book_err)?;
+        require!(bk.market() == m.key().to_bytes(), SwingError::WrongMarket);
+        let mut env = Env { user: user.to_bytes(), owners: &owners };
+        bk.place(&order, slot, (1, 99), &mut env).map_err(book_err)?
+    };
+
+    let tag = o.tag;
+    let mut t = TakerFlows::default();
+    let mut credits: Vec<([u8; 32], Escrow)> = Vec::new();
+    let mut credit = |owner: [u8; 32], e: Escrow| match credits.iter_mut().find(|(o, _)| *o == owner) {
+        Some((_, c)) => c.add(e),
+        None => credits.push((owner, e)),
+    };
+    let taker_is_bid = o.side == Side::Bid;
+    for f in &result.fills {
+        let p = f.price as u64;
+        let n = f.lots;
+        let (bid_tag, ask_tag) = if taker_is_bid { (tag, f.maker_tag) } else { (f.maker_tag, tag) };
+        let shares = n * UNIT;
+        let usdc = |c: u64| c * n * CENT;
+        match (bid_tag, ask_tag) {
+            (TAG_BUY_UP, TAG_SELL_UP) => {
+                if taker_is_bid {
+                    t.up_out += shares;
+                    credit(f.maker, Escrow::usdc(usdc(p)));
+                } else {
+                    t.usdc_out += usdc(p);
+                    credit(f.maker, Escrow::up(shares));
+                }
+            }
+            (TAG_BUY_UP, TAG_BUY_DOWN) => {
+                if taker_is_bid {
+                    t.mint_up += shares;
+                    t.mint_down_escrow += shares;
+                    credit(f.maker, Escrow::down(shares));
+                } else {
+                    t.mint_down += shares;
+                    t.mint_up_escrow += shares;
+                    credit(f.maker, Escrow::up(shares));
+                }
+            }
+            (TAG_SELL_DOWN, TAG_SELL_UP) => {
+                t.burn_pairs += shares;
+                if taker_is_bid {
+                    t.usdc_out += usdc(100 - p);
+                    credit(f.maker, Escrow::usdc(usdc(p)));
+                } else {
+                    t.usdc_out += usdc(p);
+                    credit(f.maker, Escrow::usdc(usdc(100 - p)));
+                }
+            }
+            (TAG_SELL_DOWN, TAG_BUY_DOWN) => {
+                if taker_is_bid {
+                    t.usdc_out += usdc(100 - p);
+                    credit(f.maker, Escrow::down(shares));
+                } else {
+                    t.down_out += shares;
+                    credit(f.maker, Escrow::usdc(usdc(100 - p)));
+                }
+            }
+            _ => return err!(SwingError::BadParams),
+        }
+        // Price improvement goes back to a buying taker.
+        match tag {
+            TAG_BUY_UP => t.usdc_out += usdc(o.book_price as u64 - p),
+            TAG_BUY_DOWN => t.usdc_out += usdc(p - o.book_price as u64),
+            _ => {}
+        }
+        t.fee += taker_fee(n, p, fee_rate_bps);
+        emit!(Filled {
+            market: m.key(),
+            maker: Pubkey::new_from_array(f.maker),
+            taker: user,
+            maker_order_id: f.maker_order_id,
+            maker_tag: f.maker_tag,
+            taker_tag: tag,
+            up_price_cents: f.price as u8,
+            shares: n,
+        });
+    }
+    // Expired or self-trade-cancelled resting orders go back to their owners' balances.
+    for r in &result.removed {
+        credit(r.order.owner, escrow_of(r.order.tag, r.order.price, r.order.lots)?);
+    }
+    // The incoming order's unfilled, unrested part comes straight back.
+    let back = escrow_of(tag, o.book_price, result.cancelled_lots)?;
+    t.usdc_out += back.usdc;
+    t.up_out += back.up;
+    t.down_out += back.down;
+    Ok(Matched { t, credits, filled: result.filled_lots, posted: result.posted })
+}
+
+/// Credit makers (and the taker's own balance, for its own removed orders) and save the makers.
+fn apply_credits(
+    credits: &[([u8; 32], Escrow)],
+    user: Pubkey,
+    own: &mut Account<SwingBalance>,
+    makers: &mut [Account<SwingBalance>],
+) -> Result<()> {
+    for (owner, e) in credits {
+        if *owner == user.to_bytes() {
+            own.credit(*e);
+        } else {
+            let b = makers.iter_mut().find(|b| b.owner.to_bytes() == *owner).ok_or(SwingError::MissingMaker)?;
+            b.credit(*e);
+        }
+    }
+    for b in makers.iter() {
+        b.exit(&crate::ID)?;
+    }
+    Ok(())
+}
+
+/// Merged pairs are burned; shares minted for makers go to the escrows.
+fn settle_pairs<'info>(
+    tp: &Program<'info, Token>,
+    m: &Account<'info, SwingMarket>,
+    up_mint: &Account<'info, Mint>,
+    down_mint: &Account<'info, Mint>,
+    up_escrow: &Account<'info, TokenAccount>,
+    down_escrow: &Account<'info, TokenAccount>,
+    t: &TakerFlows,
+) -> Result<()> {
+    if t.burn_pairs > 0 {
+        burn_market(tp, m, up_mint, up_escrow, t.burn_pairs)?;
+        burn_market(tp, m, down_mint, down_escrow, t.burn_pairs)?;
+    }
+    if t.mint_up_escrow > 0 {
+        mint_market(tp, m, up_mint, up_escrow, t.mint_up_escrow)?;
+    }
+    if t.mint_down_escrow > 0 {
+        mint_market(tp, m, down_mint, down_escrow, t.mint_down_escrow)?;
+    }
+    Ok(())
+}
+
+fn emit_placed(market: Pubkey, user: Pubkey, o: &Prepared, x: &Matched) {
+    emit!(OrderPlaced {
+        market,
+        user,
+        order_id: x.posted.map(|p| p.order_id).unwrap_or(0),
+        tag: o.tag,
+        up_price_cents: o.book_price as u8,
+        shares: o.lots,
+        filled: x.filled,
+        rested: x.posted.map(|p| p.lots).unwrap_or(0),
+        fee: x.t.fee,
+    });
+}
+
+/// Perps' `swing_pay`: money for this order from the trading account into the market's vault.
+fn pay_from_account<'info>(a: &PlaceOrderAcct<'info>, amount: u64) -> Result<()> {
+    with_market_seeds(&a.market, |seeds| {
+        perps::cpi::swing_pay(
+            CpiContext::new_with_signer(
+                a.perps_program.to_account_info(),
+                perps::cpi::accounts::SwingPay {
+                    actor: a.actor.to_account_info(),
+                    swing_market: a.market.to_account_info(),
+                    config: a.perps_config.to_account_info(),
+                    trader: a.trader.to_account_info(),
+                    vault: a.perps_vault.to_account_info(),
+                    dest: a.vault.to_account_info(),
+                    token_program: a.token_program.to_account_info(),
+                },
+                &[seeds],
+            ),
+            amount,
+        )
+    })
+}
+
+/// Perps' `deposit_to`: money from the market's vault into a trading account.
+#[allow(clippy::too_many_arguments)]
+fn credit_account<'info>(
+    tp: &Program<'info, Token>,
+    m: &Account<'info, SwingMarket>,
+    vault: &Account<'info, TokenAccount>,
+    trader: &AccountInfo<'info>,
+    perps_config: &UncheckedAccount<'info>,
+    perps_vault: &UncheckedAccount<'info>,
+    perps_program: &Program<'info, perps::program::Perps>,
+    amount: u64,
+) -> Result<()> {
+    with_market_seeds(m, |seeds| {
+        perps::cpi::deposit_to(
+            CpiContext::new_with_signer(
+                perps_program.to_account_info(),
+                perps::cpi::accounts::DepositTo {
+                    depositor: m.to_account_info(),
+                    config: perps_config.to_account_info(),
+                    trader: trader.clone(),
+                    vault: perps_vault.to_account_info(),
+                    source: vault.to_account_info(),
+                    token_program: tp.to_account_info(),
+                },
+                &[seeds],
+            ),
+            amount,
+        )
+    })
 }
 
 #[derive(Default)]
@@ -1015,6 +1237,85 @@ pub struct PlaceOrder<'info> {
 }
 
 #[derive(Accounts)]
+pub struct PlaceOrderAcct<'info> {
+    /// The trading account's owner or its trading key (the one-tap session key).
+    pub actor: Signer<'info>,
+    /// Funds the balance account's rent: anyone, such as a Kora fee payer.
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = treasury)]
+    pub config: Box<Account<'info, SwingConfig>>,
+    #[account(has_one = up_mint, has_one = down_mint, has_one = vault, has_one = up_escrow, has_one = down_escrow, has_one = book)]
+    pub market: Box<Account<'info, SwingMarket>>,
+    /// CHECK: the market's book, checked by `has_one` and the book's own header.
+    #[account(mut)]
+    pub book: UncheckedAccount<'info>,
+    #[account(mut)]
+    pub up_mint: Box<Account<'info, Mint>>,
+    #[account(mut)]
+    pub down_mint: Box<Account<'info, Mint>>,
+    #[account(mut)]
+    pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub up_escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub down_escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub treasury: Box<Account<'info, TokenAccount>>,
+    /// The owner's Perps cross account, which pays and is paid. Perps checks the signer again.
+    #[account(
+        mut,
+        constraint = trader.subaccount == 0 && (actor.key() == trader.authority || actor.key() == trader.position_authority) @ SwingError::Unauthorized,
+    )]
+    pub trader: Box<Account<'info, perps::Trader>>,
+    #[account(
+        init_if_needed, payer = payer, space = 8 + SwingBalance::INIT_SPACE,
+        seeds = [b"balance", market.key().as_ref(), trader.authority.as_ref()], bump,
+    )]
+    pub balance: Box<Account<'info, SwingBalance>>,
+    /// CHECK: Perps' config, checked by Perps.
+    pub perps_config: UncheckedAccount<'info>,
+    /// CHECK: Perps' vault, checked by Perps.
+    #[account(mut)]
+    pub perps_vault: UncheckedAccount<'info>,
+    pub perps_program: Program<'info, perps::program::Perps>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct Settle<'info> {
+    pub caller: Signer<'info>,
+    #[account(has_one = up_mint, has_one = down_mint, has_one = vault, has_one = up_escrow, has_one = down_escrow)]
+    pub market: Box<Account<'info, SwingMarket>>,
+    #[account(mut)]
+    pub up_mint: Box<Account<'info, Mint>>,
+    #[account(mut)]
+    pub down_mint: Box<Account<'info, Mint>>,
+    #[account(mut)]
+    pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub up_escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub down_escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut, seeds = [b"balance", market.key().as_ref(), balance.owner.as_ref()], bump = balance.bump)]
+    pub balance: Box<Account<'info, SwingBalance>>,
+    /// The owner's cross account in portfolio 0 (so a market maker's own Perps book is never paid into).
+    #[account(
+        mut,
+        constraint = trader.authority == balance.owner && trader.portfolio == 0 && trader.subaccount == 0 @ SwingError::WrongAccount,
+    )]
+    pub trader: Box<Account<'info, perps::Trader>>,
+    /// CHECK: Perps' config, checked by Perps.
+    pub perps_config: UncheckedAccount<'info>,
+    /// CHECK: Perps' vault, checked by Perps.
+    #[account(mut)]
+    pub perps_vault: UncheckedAccount<'info>,
+    pub perps_program: Program<'info, perps::program::Perps>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
 pub struct Cancel<'info> {
     pub user: Signer<'info>,
     #[account(has_one = vault, has_one = up_escrow, has_one = down_escrow, has_one = book)]
@@ -1146,6 +1447,14 @@ pub struct Resolved {
     pub final_ppm: u32,
 }
 #[event]
+pub struct Settled {
+    pub market: Pubkey,
+    pub user: Pubkey,
+    pub up: u64,
+    pub down: u64,
+    pub paid: u64,
+}
+#[event]
 pub struct Redeemed {
     pub market: Pubkey,
     pub user: Pubkey,
@@ -1200,4 +1509,12 @@ pub enum SwingError {
     NotResolved,
     #[msg("Arithmetic overflow")]
     Overflow,
+    #[msg("Not enough shares to sell")]
+    NotEnoughShares,
+    #[msg("Only the account's owner or its trading key can trade it")]
+    Unauthorized,
+    #[msg("That isn't the owner's trading account")]
+    WrongAccount,
+    #[msg("Orders from a trading account take liquidity only (IOC, FOK or Market)")]
+    TakeOnly,
 }

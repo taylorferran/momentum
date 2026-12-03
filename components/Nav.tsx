@@ -10,6 +10,9 @@ import { listWallets, onWalletsChange, SOLFLARE_URL } from '@/lib/client/wallet'
 import { friendly } from '@/lib/client/trade'
 import { shortWallet } from '@/lib/model/format'
 import { Sheet } from './ui'
+import { useBalances } from '@/lib/client/chain'
+import { Wordmark } from './brand'
+import { FundsSheet } from './trade/Funds'
 
 const ICON: Record<'games' | 'positions' | 'replay' | 'back' | 'status', string> = {
   games: 'M4 5h16v6H4zM4 15h7v4H4zM15 15h5v4h-5z',
@@ -34,19 +37,17 @@ function useStatus() {
 export function TopBar() {
   const { state, wallet, viewing } = useLive()
   const path = usePathname()
-  const [sheet, setSheet] = useState<'account' | 'status' | null>(null)
+  const [sheet, setSheet] = useState<'account' | 'status' | 'funds' | null>(null)
   const status = useStatus()
   const meta = state?.meta
   const n = Object.values(state?.positions ?? {}).filter((p) => p.status !== 'settled').length
   const address = viewing ?? wallet?.account.address ?? null
 
   return (
-    <header className="site-top sticky top-0 z-40 bg-page/85 backdrop-blur-xl">
+    <header className="site-top sticky top-0 z-40 border-b border-line/60 bg-page/80 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-6 px-4 md:px-8">
-        <Link href="/" aria-label="Gameday, all markets" className="flex min-h-11 items-center gap-2">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/gameday-icon.svg" alt="" className="size-6 rounded-[7px]" />
-          <span className="text-[19px] font-medium tracking-tight text-ink">Gameday</span>
+        <Link href="/" aria-label="Momentum, all markets" className="flex min-h-11 items-center gap-2">
+          <Wordmark />
         </Link>
         <nav aria-label="Main" className="hidden items-center gap-5 md:flex">
           <NavLink href="/" on={path === '/' || !!path?.startsWith('/game/')}>Markets</NavLink>
@@ -58,6 +59,10 @@ export function TopBar() {
               <span className={clsx('size-1.5 rounded-full', status.tone)} /> {status.text}
             </button>
           )}
+          {meta?.mode === 'live' && address && <Money address={address} open={wallet && !viewing ? () => setSheet('funds') : undefined} />}
+          {meta?.mode === 'live' && wallet && !viewing && (
+            <button onClick={() => setSheet('funds')} className="pill-accent flex h-9 items-center rounded-[10px] px-3.5 text-[14px] font-medium">Deposit</button>
+          )}
           {meta?.mode === 'live' ? (
             <button onClick={() => setSheet('account')}
               className={clsx('flex h-9 items-center gap-2 rounded-[10px] px-4 text-[14px] font-medium tabular-nums', address ? 'pill' : 'pill-accent')}>
@@ -68,8 +73,25 @@ export function TopBar() {
       </div>
       {sheet === 'account' && <AccountSheet onClose={() => setSheet(null)} />}
       {sheet === 'status' && <StatusSheet onClose={() => setSheet(null)} />}
+      {sheet === 'funds' && <FundsSheet onClose={() => setSheet(null)} />}
     </header>
   )
+}
+
+/** The one figure: what the trading account holds (collateral plus open P&L), on devnet. Opens the funds sheet. */
+function Money({ address, open }: { address: string; open?: () => void }) {
+  const b = useBalances(address)
+  const fmt = (n: number | undefined) => (n === undefined ? '-' : `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+  const inner = (
+    <>
+      <span className="text-[11px] text-muted">Balance</span>
+      <span className="mt-0.5 text-[14px] font-medium tabular-nums text-ink">{fmt(b?.portfolio)}</span>
+    </>
+  )
+  const cell = 'flex h-9 flex-col justify-center rounded-[10px] px-2.5 text-right leading-none'
+  return open
+    ? <button onClick={open} className={clsx(cell, 'hover:bg-tint/[0.06]')} aria-label={`Balance ${fmt(b?.portfolio)}`} title="Your trading account: everything you trade with">{inner}</button>
+    : <span className={cell} aria-label={`Balance ${fmt(b?.portfolio)}`}>{inner}</span>
 }
 
 function NavLink({ href, on, children }: { href: string; on: boolean; children: ReactNode }) {
@@ -87,8 +109,8 @@ export function BottomNav() {
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
       <div className="puff flex rounded-[20px] p-1">
-        <Link href="/" aria-current={path === '/' ? 'page' : undefined} className={clsx(item, path === '/' || path?.startsWith('/game/') ? 'bg-page text-ink' : 'text-dim')}><Icon name="games" />Markets</Link>
-        <Link href="/positions" aria-current={path === '/positions' ? 'page' : undefined} className={clsx(item, path === '/positions' ? 'bg-page text-ink' : 'text-dim')}><Icon name="positions" />My positions</Link>
+        <Link href="/" aria-current={path === '/' ? 'page' : undefined} className={clsx(item, path === '/' || path?.startsWith('/game/') ? 'bg-tint/[0.08] text-ink' : 'text-dim')}><Icon name="games" />Markets</Link>
+        <Link href="/positions" aria-current={path === '/positions' ? 'page' : undefined} className={clsx(item, path === '/positions' ? 'bg-tint/[0.08] text-ink' : 'text-dim')}><Icon name="positions" />My positions</Link>
         {demo && <button onClick={() => setReplaying(true, `/game/${demo.gameId}`)} className={clsx(item, 'text-dim')}><Icon name="replay" />Replay</button>}
         {replaying && <button onClick={() => setReplaying(false, '/')} className={clsx(item, 'text-dim')}><Icon name="back" />Back to live</button>}
         <button onClick={() => setStatus(true)} className={clsx(item, 'text-dim')}><span className={clsx('absolute right-[28%] top-2 size-1.5 rounded-full', s.tone)} /><Icon name="status" />Sources</button>
@@ -137,7 +159,7 @@ function AlertsToggle() {
         </div>
         <button role="switch" aria-checked={alerts} aria-label="Alerts" onClick={() => void setAlerts(!alerts).then(setNote)}
           className={clsx('relative h-8 w-14 shrink-0 rounded-full transition-colors', alerts ? 'pill-accent' : 'pill')}>
-          <span className={clsx('absolute left-1 top-1 size-6 rounded-full bg-white shadow transition-transform', alerts && 'translate-x-6')} />
+          <span className={clsx('absolute left-1 top-1 size-6 rounded-full shadow transition-transform', alerts ? 'translate-x-6 bg-on-accent' : 'bg-ink')} />
         </button>
       </div>
       {note && <p role="status" className="mt-2 text-xs text-second">{note}</p>}
@@ -204,7 +226,7 @@ export function WalletPicker({ onClose, paste }: { onClose: () => void; paste?: 
       {wallets.length === 0 && (
         <div className="mt-2">
           <a href={SOLFLARE_URL} target="_blank" rel="noopener noreferrer" className="pill-accent flex h-14 w-full items-center justify-center rounded-[14px] text-[15px] font-medium">Get Solflare</a>
-          <p className="mt-2 text-sm text-muted">Gameday signs in with Solflare. Install it, then reload this page.</p>
+          <p className="mt-2 text-sm text-muted">Momentum signs in with Solflare. Install it, then reload this page.</p>
         </div>
       )}
       {error && <p role="alert" className="mt-3 text-sm text-second">{error}</p>}
@@ -215,7 +237,7 @@ export function WalletPicker({ onClose, paste }: { onClose: () => void; paste?: 
           <div className="well mt-3 flex items-center gap-2 rounded-[14px] p-1.5 pl-4">
             <input id="address" value={text} onChange={(e) => setText(e.target.value)} placeholder="Solana address" autoComplete="off" spellCheck={false}
               className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-dim" />
-            <button disabled={!ok} className={clsx('h-10 rounded-[12px] px-5 text-sm font-medium', ok ? 'pill-accent' : 'bg-black/[0.04] text-dim')}>Look</button>
+            <button disabled={!ok} className={clsx('h-10 rounded-[12px] px-5 text-sm font-medium', ok ? 'pill-accent' : 'bg-tint/[0.05] text-dim')}>Look</button>
           </div>
         </form>
       )}

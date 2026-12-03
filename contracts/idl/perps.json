@@ -326,6 +326,9 @@
         },
         {
           "name": "trader",
+          "docs": [
+            "The owner, or the key the owner handed trading to (a one-tap session key): either may trade."
+          ],
           "writable": true
         }
       ],
@@ -392,6 +395,9 @@
         },
         {
           "name": "trader",
+          "docs": [
+            "The owner, or the key the owner handed trading to (a one-tap session key): either may trade."
+          ],
           "writable": true
         }
       ],
@@ -463,6 +469,9 @@
         },
         {
           "name": "trader",
+          "docs": [
+            "The owner, or the key the owner handed trading to (a one-tap session key): either may trade."
+          ],
           "writable": true
         }
       ],
@@ -581,6 +590,51 @@
       "args": []
     },
     {
+      "name": "create_isolated",
+      "docs": [
+        "The cross account's owner or its trading key: open an isolated account (Lock profit) traded",
+        "by the same key. `payer` funds the rent (a fee payer such as Kora, so the trader needs no SOL)."
+      ],
+      "discriminator": [
+        142,
+        184,
+        18,
+        85,
+        134,
+        107,
+        79,
+        156
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "cross"
+        },
+        {
+          "name": "isolated",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "subaccount",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "create_trader",
       "discriminator": [
         170,
@@ -595,6 +649,13 @@
       "accounts": [
         {
           "name": "authority",
+          "signer": true
+        },
+        {
+          "name": "payer",
+          "docs": [
+            "Funds the rent: the owner, or a fee payer such as Kora."
+          ],
           "writable": true,
           "signer": true
         },
@@ -716,6 +777,71 @@
       ]
     },
     {
+      "name": "deposit_to",
+      "docs": [
+        "Anyone: add collateral to any trading account. Swing pays sale proceeds and winnings this way."
+      ],
+      "discriminator": [
+        196,
+        82,
+        151,
+        183,
+        92,
+        214,
+        96,
+        73
+      ],
+      "accounts": [
+        {
+          "name": "depositor",
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "trader",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "source",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "fund_isolated",
       "docs": [
         "Move collateral from the cross account (subaccount 0) to an isolated one."
@@ -733,11 +859,10 @@
       "accounts": [
         {
           "name": "authority",
-          "signer": true,
-          "relations": [
-            "cross",
-            "isolated"
-          ]
+          "docs": [
+            "The owner or the cross account's trading key: the money only moves between the owner's accounts."
+          ],
+          "signer": true
         },
         {
           "name": "config",
@@ -1043,6 +1168,9 @@
         },
         {
           "name": "trader",
+          "docs": [
+            "The owner, or the key the owner handed trading to (a one-tap session key): either may trade."
+          ],
           "writable": true
         }
       ],
@@ -1118,6 +1246,9 @@
         },
         {
           "name": "trader",
+          "docs": [
+            "The owner, or the key the owner handed trading to (a one-tap session key): either may trade."
+          ],
           "writable": true
         }
       ],
@@ -1481,6 +1612,80 @@
         }
       ],
       "args": []
+    },
+    {
+      "name": "swing_pay",
+      "docs": [
+        "Swing, by CPI only: pay for a Swing order from a cross account. The Swing market signs (only",
+        "the Swing program can make it sign) and the money goes to a token account it owns; the",
+        "account's owner or trading key signs too. Must leave the account Safe (tier 0)."
+      ],
+      "discriminator": [
+        240,
+        37,
+        39,
+        255,
+        191,
+        127,
+        118,
+        227
+      ],
+      "accounts": [
+        {
+          "name": "actor",
+          "signer": true
+        },
+        {
+          "name": "swing_market",
+          "docs": [
+            "the call came from there."
+          ],
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "trader",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "dest",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
     },
     {
       "name": "trigger_conditional",

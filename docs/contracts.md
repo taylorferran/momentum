@@ -1,4 +1,4 @@
-# Gameday contracts: spec
+# Momentum contracts: spec
 
 Three Solana programs on **devnet**, with a test USDC mint and prices from real games on mainnet venues:
 
@@ -16,7 +16,7 @@ Status: built and tested in [`contracts/`](../contracts/README.md) and deployed 
 
 **"Lock in, cash out or double down on any bet you hold, mid-game, in one tap. With leverage that understands the game."**
 
-Gameday already shows every position a wallet holds on World and Polymarket, and on Kalshi or Mentioned where it can see them, next to the live game. The contracts turn that view into something you can act on:
+Momentum already shows every position a wallet holds on World and Polymarket, and on Kalshi or Mentioned where it can see them, next to the live game. The contracts turn that view into something you can act on:
 
 | On each game | What it does | Built on |
 |---|---|---|
@@ -27,7 +27,7 @@ Gameday already shows every position a wallet holds on World and Polymarket, and
 
 ### What makes it different
 
-1. **It sits on top of the bets you already have.** Competitors are places you go to bet. Gameday manages bets placed elsewhere: it reads them, works out your total exposure per result, and hedges or adds to it on its own exchange. It never needs access to the other venue; it only has to see the position (§7).
+1. **It sits on top of the bets you already have.** Competitors are places you go to bet. Momentum manages bets placed elsewhere: it reads them, works out your total exposure per result, and hedges or adds to it on its own exchange. It never needs access to the other venue; it only has to see the position (§7).
 2. **Its perps settle at full time, at 0 or $1, like the bets they hedge.** That is what makes a hedge exact at the end of the game. A perp that never expires can't do this.
 3. **Orders that fire on goals.** "Close my long if Chiefs score" is an order the program executes when the Feed reports the score change (§6.6). Elsewhere a trader has to guess the price a goal will hit and hope a stop fills inside the jump.
 4. **A ticket that shows what each team scoring does to you,** not just a liquidation price (§8).
@@ -36,20 +36,20 @@ Gameday already shows every position a wallet holds on World and Polymarket, and
 
 ### Who else is near this
 
-| Product | What it is | How Gameday differs |
+| Product | What it is | How Momentum differs |
 |---|---|---|
 | Levr Bet | Leveraged sports betting, up to 5x, an LP vault takes the other side, live odds feed | Order book, not a vault. Hedges bets held elsewhere. Event-triggered orders. Three-venue price |
 | Perp.com | Perps on Polymarket outcomes, 1x to 5x, own order book, no expiry, closed beta | Three venues, not one. Settles at full time, so it hedges exactly. Event triggers. Open on devnet |
 | Mash.fun (Solana) | Long or short team stat indices (goals, corners, clean sheets) | Win chance, not stat indices. Hedging |
 | Oddsline | Open-source testnet prototype with an LP vault against every perp | Order book, hedging, event triggers |
 | PancakeSwap Prediction, Polymarket and KuCoin 5-minute crypto markets | Up/Down on crypto prices | Same mechanic as Swing, new underlying: a game's win chance and its commentary |
-| Quantish Oracle, DeFi Rate, RedStone | Combined or single-venue prediction prices, for settlement or display | Gameday's Feed is a live in-game price that its own markets trade and settle on |
+| Quantish Oracle, DeFi Rate, RedStone | Combined or single-venue prediction prices, for settlement or display | Momentum's Feed is a live in-game price that its own markets trade and settle on |
 
 The mechanics are proven elsewhere. What's new is the underlying (a game's live win chance and its commentary) and the job: managing positions across venues.
 
 ### How it works
 
-No single venue's price is the true win chance, but the median of three venues is hard for one trader to move, and only Gameday computes it. Swing lets a fan trade whether that number will be higher or lower in five minutes. Perps lets them hold a leveraged long or short on it for the rest of the game, or hedge what they hold. Both run on a real order book, both settle from the same Feed, and the house supplies starting liquidity with a market-making bot that anyone can compete against.
+No single venue's price is the true win chance, but the median of three venues is hard for one trader to move, and only Momentum computes it. Swing lets a fan trade whether that number will be higher or lower in five minutes. Perps lets them hold a leveraged long or short on it for the rest of the game, or hedge what they hold. Both run on a real order book, both settle from the same Feed, and the house supplies starting liquidity with a market-making bot that anyone can compete against.
 
 ## 2. Shared conventions
 
@@ -60,13 +60,13 @@ No single venue's price is the true win chance, but the median of three venues i
   - Sizes are `u64` in micro-units: `1_000_000` is one share or one contract.
   - `value_usdc = size * price_ppm / 1_000_000`.
 - **Time:** unix seconds from `Clock`. Order expiry uses slots, as Phoenix does.
-- **Collateral:** one mint per deployment. On devnet that's gUSDC, from Gameday's own `gusdc` program: its admin (the keeper) mints any amount for house liquidity, and anyone can take 100 a day from its on-chain faucet.
+- **Collateral:** one mint per deployment. On devnet that's gUSDC, from Momentum's own `gusdc` program: its admin (the keeper) mints any amount for house liquidity, and anyone can take 100 a day from its on-chain faucet.
 - **Rounding:** against the user. Payouts round down, fees round up. All arithmetic is checked.
 - **Events:** every state change emits an Anchor event, so history can be rebuilt from the chain.
 
 ## 3. Feed program
 
-One account per (game, outcome), updated by a single oracle key held by the Gameday server.
+One account per (game, outcome), updated by a single oracle key held by the Momentum server.
 
 ### `Feed` account (PDA `["feed", game_hash, outcome]`, where `game_hash = sha256(game_id)[..16]`)
 
@@ -347,7 +347,7 @@ Order types are those in `book` (§4): limit, post-only, IOC, FOK, market, reduc
 - Anyone may trigger one once its condition holds, and the keeper does.
 - Turning a position into the other side cancels its TP and SL, as on Phoenix.
 
-**Event triggers (Gameday's own, not on Phoenix):** a conditional order can also fire on something that happens in the game rather than on a price.
+**Event triggers (Momentum's own, not on Phoenix):** a conditional order can also fire on something that happens in the game rather than on a price.
 
 | Trigger | Fires when the Feed shows |
 |---|---|
@@ -446,18 +446,18 @@ Nothing is liquidated during settlement. Any shortfall goes to the backstop acco
 
 ### Why it works without touching the other venue
 
-Gameday only has to **see** a position, not control it. The hedge is a separate trade on Gameday's perps, paid for with the user's own gUSDC. The original bet stays where it is and pays out there.
+Momentum only has to **see** a position, not control it. The hedge is a separate trade on Momentum's perps, paid for with the user's own gUSDC. The original bet stays where it is and pays out there.
 
-Worked example: 140 Bills Yes on World bought at 38¢ ($53.20). Bills score, the price is 70¢. Short 140 Bills win-chance contracts at 70¢ on Gameday.
+Worked example: 140 Bills Yes on World bought at 38¢ ($53.20). Bills score, the price is 70¢. Short 140 Bills win-chance contracts at 70¢ on Momentum.
 
-| At full time | World bet | Gameday short | Total |
+| At full time | World bet | Momentum short | Total |
 |---|---|---|---|
 | Bills win | +$140 - $53.20 = +$86.80 | -30¢ x 140 = -$42.00 | **+$44.80** |
 | Bills lose | -$53.20 | +70¢ x 140 = +$98.00 | **+$44.80** |
 
 ### Which positions count
 
-| Venue | How Gameday sees it | Counts towards a lock |
+| Venue | How Momentum sees it | Counts towards a lock |
 |---|---|---|
 | World | Token balances in the wallet, read from Solana. Cost from the wallet's own trades | Yes, winner markets |
 | Polymarket | Jupiter's positions API | Yes, winner markets |
@@ -486,7 +486,7 @@ E = W - L                                     net exposure to X, in contracts
   - the locked amount at full time;
   - what closing both early would give now, which differs by the gap between the venue's price and the three-venue median;
   - the collateral it ties up until full time;
-  - that the winnings arrive in two places (the venue and Gameday).
+  - that the winnings arrive in two places (the venue and Momentum).
 
 ### Double down
 
@@ -589,7 +589,7 @@ size     = S * (τ / 300), at least 20 shares;  S = 2,000 shares
 | Oracle | `feed.publish`, `play`, `halt`, `finalize` | `ORACLE_KEYPAIR` |
 | Keeper | `swing.create_market` and `create_market_vaults` (it also pays their rent). Everything else in §8.2 is permissionless and is signed by the keeper too, as fee payer | `KEEPER_KEYPAIR` |
 | House | the house trader account (`update_spline`, deposits) and the house's Swing orders | `HOUSE_KEYPAIR` |
-| Admin | config, `add_market`, minting gUSDC for the house | `ADMIN_KEYPAIR`, used by `pnpm bot:setup` only, not by the running bot |
+| Admin | config, `feed.create_feed` and `perps.add_market` (both admin-only in the programs, so the running bot needs it too), minting gUSDC for the house | `ADMIN_KEYPAIR`, default the Solana CLI wallet (the deployer) |
 
 - Each is a keypair file path, devnet only, never in the repo, never sent to the browser. Three separate keys so a leak of one doesn't give the others.
 - **RPC:** `SOLANA_RPC_URL` must be a paid devnet endpoint (Helius or similar). The bot sends a few transactions a second per live game; the public endpoint rate-limits that.
@@ -621,7 +621,21 @@ size     = S * (τ / 300), at least 20 shares;  S = 2,000 shares
 - The pages show "Market maker offline" when the last requote is older than 30 s, and the Feed's age everywhere it shows the index.
 - A line per action to stdout (JSON), so a recorded game can be replayed and the house's PnL checked against it.
 
-### 8.8 In the browser before deploy
+### 8.8 As built (`bot/index.ts`, 2026-12-03)
+
+Running on devnet. Where it differs from the plan above:
+- **Setup** is `pnpm chain:setup` (`scripts/chain-setup.ts`), not `bot:setup`. It makes the oracle, keeper and house keys on first run in `~/.config/gameday` (outside the repo, Solana CLI format) and funds them with SOL from the admin. The vault got $200,000, the backstop $50,000 and the house wallet kept $750,000 for Swing escrow. `pnpm chain:mint <wallet> [dollars]` hands out gUSDC.
+- **Venue prices** come from the app's `LiveHub` run in-process (the same pollers the site uses), and the Feed from `lib/sim/feed.ts` on its records, so the bot publishes exactly what the page computes.
+- **One pass every 4 s** (`BOT_TICK_MS`) over every game: create what's missing (Feed, Perps market with its book account, the house spline), then the oracle (one play a pass while catching up, else a publish when the price moved 0.05¢ or 10 s passed, else a halt), the house spline, and the Swing windows of each result. The keeper's pass (funding every 60 s, triggers, liquidations, settlement) runs every 10 s off the last read.
+- **Public devnet RPC:** routine transactions (publishes, requotes) are sent without simulation or confirmation polling, and the blockhash is reused for 20 s, to stay inside about 10 requests a second. For the same reason the house's quotes live 250 slots (about 100 s, `BOT_LIFESPAN_SLOTS`) instead of 75; with a paid RPC (`DEVNET_RPC_URL`) put it back to 75.
+- **Warm-up:** no halts in the first 60 s of watching a game, while the venue pollers fill.
+- **Swing windows** are made only from 15 minutes before kickoff (`SWING_LEAD_MIN`): each costs the keeper about 0.034 SOL of rent, about 1.2 SOL an hour for a soccer game. `SWING_RESULTS` limits which results get them.
+- **Liquidation** is decided off chain with the program's margin rule (equity under half the initial margin) and checked by simulation before sending; `cancel_risky_orders`, `backstop`, `adl` and the covered-flag loop aren't wired yet.
+- **SOL:** every 2 minutes the admin tops up the keeper (to 3 SOL below 0.5), oracle and house (to 1 SOL below 0.2), and logs when the admin itself runs low.
+- **Status:** JSON on `http://127.0.0.1:3101` (`BOT_PORT`, 0 for none): each game's Feeds (on chain and as computed), markets and windows, and the keys' SOL. The app doesn't read it yet.
+- `pnpm chain:smoke <game-id>` trades once as a fresh wallet against the running house: deposit, a Perps buy and close, a TP placed and cancelled, a Swing buy.
+
+### 8.8b In the browser before deploy
 
 `lib/sim/house.ts` is the quote function of §8.3 and §8.4, pure and client-safe. The preview (§12) uses it with the house's position set to the opposite of the one trader's, so the page's book thins and skews the way the real one will. The bot imports the same file.
 
@@ -707,7 +721,7 @@ This is two order-book exchanges, a price feed and the bot that runs them (§8),
 
 1. **Days 1 and 2:** `book` crate and its tests, the Feed program (with scores, plays and the goal guard), and the oracle publishing to devnet.
 2. **Day 3:** Swing, complete: split and merge, the book, resolution, redemption, and the house market maker.
-3. **Days 4 and 5:** Perps core, then the features that make it Gameday's:
+3. **Days 4 and 5:** Perps core, then the features that make it Momentum's:
    - the FIFO book with limit, IOC, post-only and reduce-only orders;
    - cross margin, risk tiers, and isolated covered subaccounts;
    - mark and funding;
@@ -742,7 +756,7 @@ A goal reprices everything in seconds, so a Solflare popup on every order is too
 
 ### How it works
 
-- **One Gameday trading account** for Swing and Perps: the Perps cross account (§6.3) also pays for Swing orders, so the session needs one deposit, not one per program. Swing's `place_order` takes its escrow from that account rather than the user's token account.
+- **One Momentum trading account** for Swing and Perps: the Perps cross account (§6.3) also pays for Swing orders, so the session needs one deposit, not one per program. Swing's `place_order` takes its escrow from that account rather than the user's token account.
 - **Starting a session** is one Solflare transaction:
   1. create a session key in the browser (Ed25519, WebCrypto, not extractable, kept in IndexedDB);
   2. one transaction, signed by Solflare: `create_session(session_key, expires, per_order_cap, total_cap)` and `deposit(amount)`.
@@ -759,13 +773,16 @@ Either of two ways, decided when the programs are built:
 
 ### In this app now
 
-The programs aren't deployed yet, so the app runs the session in the browser against the simulation (§12):
-- turning it on makes the key and asks Solflare to sign one grant message naming the key, the expiry and the caps (`lib/client/session.ts`);
-- each order is then signed by the session key with no popup, and its spend is counted against the caps;
-- with one-tap off, or over a cap, each order asks Solflare to sign;
-- every fill records who signed it: the session key, Solflare, or the keeper.
+The deployed programs have no session account yet, so on devnet one-tap uses Phoenix's `position_authority` (§6.3), and the one trading account is built (since the upgrade of 2026-12-03):
+- **One account.** `swing.place_order_acct` takes a Swing order (IOC, FOK or market) from the cross account: the actor is the account's authority or its `position_authority`, a buy's cost is paid by CPI to `perps.swing_pay` (signed by the window's PDA, so only Swing can call it, and refused if it would leave the account below its initial margin), and a sale's proceeds go back by `perps.deposit_to`. The shares stay in the program, in the window's `SwingBalance` PDA (`["balance", market, owner]`), so they can only be sold or settled back into the account. `swing.settle`, open to anyone once a window is decided, pays a balance's winning shares and credits into the owner's cross account; the bot calls it for every holder. Errors: `Unauthorized`, `TakeOnly` (no resting orders from the account), `NotEnoughShares`, `WrongAccount`.
+- **Lock profit** opens its isolated account with `perps.create_isolated(subaccount)`, which copies the cross account's authority and `position_authority`, so the session key can open, fund (`fund_isolated` accepts it) and trade it.
+- **Rent and fees** are paid by a `payer` account on `create_trader`, `create_isolated`, `place_order_acct` (the balance) and `gusdc.faucet` (which now makes the wallet's token account itself). In the app that payer is Kora's fee payer (`kora/`, `app/api/relay`), which also pays every transaction's fee, so neither the wallet nor the session key holds SOL.
+- turning one-tap on makes the key in the browser (`lib/client/session.ts`) and asks Solflare for one transaction: `perps.delegate(position_authority = session key)` on the cross account (created if needed) and on each existing isolated account;
+- every order is then signed by the session key with no popup: Perps orders, cancels, TP/SL, event triggers, Lock profit, Swing buys and sales. The owner can also still sign orders itself (`Trade` accepts the authority or the `position_authority`). The caps (expiry, per order, total) are checked in the browser, not on chain;
+- `position_authority` can't withdraw, so the key can't move funds out; only deposits and withdrawals ask Solflare;
+- in a replay the key signs practice orders against the simulation (§12).
 
-## 12. The app before the programs deploy
+## 12. The simulation (replays, and before deploy)
 
 The Swing and Perps pages (`/game/[id]/swing`, `/game/[id]/perps`) are built and run today on a browser simulation of these rules, so the interface and the rules can be tried before devnet:
 - `lib/sim/feed.ts` works out the Feed from the venues' live price lines exactly as §3 says: the median, the TWAP, the goal guard (halted from a scoring play until the venues agree within 8¢ for 10 s), halting when they're more than 8¢ apart, and play_seq from the scoreboard.
@@ -775,7 +792,7 @@ The Swing and Perps pages (`/game/[id]/swing`, `/game/[id]/perps`) are built and
 - In a replay the TWAP is 4 s and windows 20 s, so a whole recorded game fits in a few minutes.
 - The account holds test USDC from a faucet in the page. Everything is labelled a devnet preview; no real money moves.
 
-When the programs are deployed, the simulation is replaced by their instructions and the oracle's Feed; the pages and the two models stay.
+Since 2026-12-03 live mode trades on the deployed programs (`lib/chain`, `components/trade/chainActions.ts`): the Feed, books, positions, orders, triggers and Swing holdings are read from devnet every 3 s and each action is a transaction. The simulation stays for replays (a recorded game can't move the real Feed) and as `NEXT_PUBLIC_CHAIN=off`.
 
 ## Sources
 

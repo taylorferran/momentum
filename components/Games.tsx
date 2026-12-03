@@ -106,9 +106,9 @@ export function Loading({ lost }: { lost: boolean }) {
   return (
     <div aria-busy="true">
       <p className="text-[15px] text-muted">{lost ? 'Can’t reach the server. Trying again.' : 'Loading games'}</p>
-      <div className="mt-6 h-14 w-56 animate-pulse rounded-[14px] bg-black/[0.04]" />
-      <div className="mt-6 h-80 animate-pulse rounded-[24px] bg-black/[0.04]" />
-      <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-16 animate-pulse rounded-[14px] bg-black/[0.04]" />)}</div>
+      <div className="mt-6 h-14 w-56 animate-pulse rounded-[14px] bg-tint/[0.05]" />
+      <div className="mt-6 h-80 animate-pulse rounded-[24px] bg-tint/[0.05]" />
+      <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-16 animate-pulse rounded-[14px] bg-tint/[0.05]" />)}</div>
     </div>
   )
 }

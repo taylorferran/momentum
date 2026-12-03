@@ -42,7 +42,7 @@ export function ReplayBar() {
         <div className="order-last flex w-full min-w-0 items-center gap-2.5 px-1 text-xs text-muted md:order-none md:w-auto md:flex-1">
           <span className="w-11 shrink-0 text-right tabular-nums">{msToClock(t)}</span>
           <input type="range" min={0} max={r.duration} step={1000} value={t} aria-label="Replay position" aria-describedby="replay-note"
-            className="h-6 min-w-0 flex-1 accent-[#177aeb]"
+            className="h-6 min-w-0 flex-1 accent-accent"
             onChange={(e) => setDrag(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
           <span className="w-11 shrink-0 tabular-nums">{msToClock(r.duration)}</span>
         </div>
@@ -54,7 +54,7 @@ export function ReplayBar() {
         </div>
       </div>
       <p id="replay-note" className={clsx('mt-1 text-center text-[11px] text-muted', !error && 'max-md:sr-only')}>
-        <span className="rounded-full bg-white/90 px-2.5 py-0.5 shadow-sm">{error ?? (r.kind === 'scripted' ? 'Scripted game, paper trades' : 'Real game, paper positions')}</span>
+        <span className="rounded-full bg-surface/90 px-2.5 py-0.5 shadow-sm">{error ?? (r.kind === 'scripted' ? 'Scripted game, paper trades' : 'Real game, paper positions')}</span>
       </p>
     </div>
   )

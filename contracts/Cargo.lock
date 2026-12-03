@@ -5075,6 +5075,7 @@ dependencies = [
  "anchor-spl",
  "feed",
  "gameday-book",
+ "perps",
 ]
 
 [[package]]

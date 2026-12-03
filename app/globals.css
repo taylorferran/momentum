@@ -1,112 +1,167 @@
 @import 'tailwindcss';
 
 /*
- * Gameday: a light page, white cards on a pale grey, one blue for the main
- * action. Green and red mean up and down (and Yes and No); nothing else.
+ * Momentum: a night-game screen. Near-black page, flat dark cards edged in
+ * hairlines, one volt for the main action (black text on it). Green and red
+ * mean up and down (and Yes and No); amber means waiting. Nothing else is
+ * coloured, and nothing is a gradient: surfaces are flat.
+ *
+ * Every colour lives here. Components use the tokens (`text-muted`,
+ * `bg-tint/[0.04]` for a light wash over a card, `bg-track` for an empty bar),
+ * never a raw hex, so the whole look can change from this file.
  */
 @theme {
-  --color-page: #F4F4F6;
-  --color-ink: #161616;
-  --color-second: #3A3A3F;
-  --color-muted: #6E6E73;
-  --color-dim: #8C8C92;
-  --color-line: #E4E4E8;
-  --color-accent: #177AEB;
-  --color-up: #3DA046;
-  --color-down: #DC3C39;
-  --color-yes: #2B8A3E;
-  --color-no: #C4302F;
-  --color-info: #177AEB;
-  --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --color-page: #0A0A0A;
+  --color-surface: #131313;
+  --color-raised: #1B1B1B;
+  --color-ink: #F5F5F2;
+  --color-second: #C8C8C2;
+  --color-muted: #8E8E88;
+  --color-dim: #64645F;
+  --color-line: #252523;
+  --color-track: #262624;
+  --color-faint: #3B3B38;
+  --color-tint: #FFFFFF;
+  --color-accent: #D4FF3A;
+  --color-on-accent: #0A0A0A;
+  --color-up: #2CD48E;
+  --color-down: #FF4F64;
+  --color-yes: #2CD48E;
+  --color-no: #FF4F64;
+  --color-info: #D4FF3A;
+  --color-warn: #F5A524;
+  --font-sans: var(--font-archivo), -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: var(--font-shoulders), var(--font-archivo), 'Arial Narrow', sans-serif;
   --animate-slide-up: slide-up 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   --animate-fade-in: fade-in 0.2s ease-out;
   --animate-line-in: line-in 0.3s ease-out;
   --animate-live: live 1.6s ease-in-out infinite;
   --animate-drop: drop 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-nudge: nudge 1.4s ease-in-out infinite;
 
   @keyframes slide-up { from { transform: translateY(100%) } to { transform: none } }
   @keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
   @keyframes line-in { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
   @keyframes live { 50% { opacity: 0.35 } }
+  @keyframes nudge { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(6px) } }
   @keyframes drop { from { opacity: 0; transform: translate(-50%, -16px) } to { opacity: 1; transform: translate(-50%, 0) } }
 }
 
-/* A white card: hairline edge, a soft drop. */
+/* A card: a flat dark surface with a hairline edge. */
 @utility puff {
-  background: #fff;
-  box-shadow: 0 1px 2px #0000000d, 0 12px 32px -16px #0000002e, 0 0 0 1px #0000000d;
+  background: #131313;
+  box-shadow: 0 0 0 1px #ffffff14, 0 16px 40px -24px #000000;
 }
 /* A flat panel on the page, edged but not raised (the chart, a list). */
 @utility flat {
-  background: #fff;
-  border: 1px solid #ececef;
+  background: #131313;
+  border: 1px solid #252523;
 }
 /* Sunk into its card: inputs, segmented controls. */
 @utility well {
-  background: #f4f4f6;
-  box-shadow: inset 0 1px 2px #0000000a, 0 0 0 1px #e4e4e8;
+  background: #0d0d0d;
+  box-shadow: 0 0 0 1px #252523;
 }
-/* A quiet button: white, an edge, a lit top. */
+/* A quiet button: a dark key with an edge. */
 @utility pill {
-  color: #161616;
-  background: #fff;
-  box-shadow: 0 1px 2px #00000014, 0 0 0 1px #0000000f, inset 0 1px #fff;
+  color: #f5f5f2;
+  background: #1d1d1c;
+  box-shadow: 0 0 0 1px #ffffff17;
   transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.14s;
-  &:hover:not(:disabled) { background: #fafafb }
+  &:hover:not(:disabled) { background: #252524 }
   &:active:not(:disabled) { transform: translateY(1px) scale(0.98) }
 }
-/* The picked one in a row of choices. */
+/* The picked one in a row of choices: inverted, light on dark. */
 @utility pill-on {
-  color: #fff;
-  background: #161616;
-  box-shadow: 0 1px 2px #00000024;
+  color: #0a0a0a;
+  background: #f5f5f2;
   transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
   &:active:not(:disabled) { transform: translateY(1px) scale(0.98) }
 }
-/* The main action: a glossy blue. */
+/* The main action: solid volt, black text. */
 @utility pill-accent {
-  color: #fff;
-  background: linear-gradient(#85c4f5 0%, #6cb6f4 12%, #54a7f2 20%, #3a95ef 30%, #2685ed 40%, #197aea 50%, #1673e1 60%, #156fdc 70%, #1470dc 80%, #1776e3 100%);
-  box-shadow: inset 0 1.5px 3px #1e74d54d, inset 0 -1px #9bdbffcc, inset 0 -1.5px 6px #ffffff4d, inset 0 0 0 1.5px #fff3,
-    0 3px 6px #0000001a, 0 1px 1px #00000026, 0 6px 12px -3px #1f4ee833;
-  text-shadow: 0 1px 1px #0000002e;
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s;
-  &:hover:not(:disabled) { filter: brightness(1.05) }
+  color: #0a0a0a;
+  background: #d4ff3a;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.14s;
+  &:hover:not(:disabled) { background: #dfff66 }
   &:active:not(:disabled) { transform: translateY(1px) scale(0.98) }
 }
 @utility pill-yes {
-  color: #fff;
-  background: linear-gradient(#5cc46e 0%, #3da046 50%, #2f8c39 100%);
-  box-shadow: inset 0 1px #ffffff59, 0 1px 2px #00000024, 0 4px 10px -4px #2b8a3e80;
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s;
-  &:hover:not(:disabled) { filter: brightness(1.05) }
+  color: #04140c;
+  background: #2cd48e;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.14s;
+  &:hover:not(:disabled) { background: #4fdea2 }
   &:active:not(:disabled) { transform: translateY(1px) scale(0.98) }
 }
 @utility pill-no {
   color: #fff;
-  background: linear-gradient(#ec6a66 0%, #dc3c39 50%, #c4302f 100%);
-  box-shadow: inset 0 1px #ffffff59, 0 1px 2px #00000024, 0 4px 10px -4px #c4302f80;
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s;
-  &:hover:not(:disabled) { filter: brightness(1.05) }
+  background: #e8384f;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.14s;
+  &:hover:not(:disabled) { background: #f24a60 }
   &:active:not(:disabled) { transform: translateY(1px) scale(0.98) }
 }
-/* Team marks: a white coin with an edge. */
+/* Team marks: a dark coin with an edge. */
 @utility ball {
-  color: #161616;
-  background: linear-gradient(#fff, #f2f2f4);
-  box-shadow: 0 1px 2px #00000014, 0 0 0 1px #0000000f, inset 0 1px #fff;
+  color: #f5f5f2;
+  background: #1f1f1e;
+  box-shadow: 0 0 0 1px #ffffff17;
 }
 @utility ball-accent {
-  background: linear-gradient(135deg, #85c4f5, #177aeb);
-  box-shadow: 0 0 0 1px #0000000f;
+  background: #d4ff3a;
 }
 
+/*
+ * The brand word in the headline. It launches in leaning forward and
+ * blurred, as if it arrived at speed, then holds a volt glow that breathes,
+ * with a bright band sweeping through it left to right every few seconds.
+ */
+@utility momentum-word {
+  display: inline-block;
+  padding-right: 0.06em;
+  background: linear-gradient(100deg, #d4ff3a 0%, #d4ff3a 42%, #f7ffd9 50%, #d4ff3a 58%, #d4ff3a 100%);
+  background-size: 260% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 18px #d4ff3a59);
+  animation: momentum-launch 0.9s cubic-bezier(0.16, 1, 0.3, 1) both, momentum-sweep 4s ease-in-out 1.1s infinite, momentum-breathe 4s ease-in-out 1.1s infinite;
+}
+@keyframes momentum-launch {
+  from { opacity: 0; transform: translateX(-0.5em) skewX(-14deg); filter: blur(10px) drop-shadow(0 0 0 #d4ff3a00) }
+  60% { opacity: 1; transform: translateX(0.04em) skewX(3deg) }
+  to { opacity: 1; transform: none; filter: blur(0) drop-shadow(0 0 18px #d4ff3a59) }
+}
+@keyframes momentum-sweep {
+  0% { background-position: 100% 0 }
+  40%, 100% { background-position: 0% 0 }
+}
+@keyframes momentum-breathe {
+  0%, 100% { filter: blur(0) drop-shadow(0 0 18px #d4ff3a59) }
+  20% { filter: blur(0) drop-shadow(0 0 30px #d4ff3a99) }
+}
+
+/* Landing page blocks rise in as they reach the screen (`data-in` is set by Landing.tsx). Without scripts they just show. */
+@media (scripting: enabled) {
+  .reveal { opacity: 0; transform: translateY(18px); transition: opacity 0.7s ease-out, transform 0.7s cubic-bezier(0.16, 1, 0.3, 1) }
+  .reveal[data-in] { opacity: 1; transform: none }
+}
+
+/* A screen in the landing page's cover flow. One size for all five; desktops zoom it up where there's height for it (zoom keeps text sharp, a scale wouldn't). */
+.stage-card { width: min(84vw, 420px); height: 468px }
+@media (min-width: 1024px) { .stage-card { width: 440px; height: 480px } }
+@media (min-width: 1024px) and (min-height: 920px) { .stage-card { zoom: 1.08 } }
+@media (min-width: 1280px) and (min-height: 1020px) { .stage-card { zoom: 1.18 } }
+@media (max-height: 820px) { .stage-card { zoom: 0.88 } }
+@media (max-height: 720px) { .stage-card { zoom: 0.78 } }
+
 @layer base {
-  html { background: #f4f4f6; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; color-scheme: light }
-  body { color: #161616; overflow-x: hidden }
+  html { background: #0a0a0a; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; color-scheme: dark }
+  body { color: #f5f5f2; overflow-x: hidden }
+  ::selection { background: #d4ff3a; color: #0a0a0a }
   button:not(:disabled), [role='button'] { cursor: pointer }
   button:disabled { cursor: not-allowed }
-  :focus-visible { outline: 2px solid #177aeb; outline-offset: 2px }
+  :focus-visible { outline: 2px solid #d4ff3a; outline-offset: 2px }
   input[type='number']::-webkit-inner-spin-button { appearance: none }
 }
 

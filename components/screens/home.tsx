@@ -12,8 +12,12 @@ import { groupPositions, pickGame, sortGames } from '../Games'
 import { WalletPicker } from '../Nav'
 
 export const PITCH = {
-  title: 'Trade the swing of the game',
-  sub: 'Five-minute Up or Down calls and perps up to 5x on a team’s win chance, priced by World, Polymarket and Kalshi together. Orders that fire when they score, and one tap per trade.',
+  title: 'Trade the momentum',
+  /** The word in the title that carries the brand colour. */
+  mark: 'momentum',
+  /** The punch line: the hook in ink, the promise in grey. */
+  hook: 'Don’t just bet who wins.',
+  sub: 'Trade every swing of the game, live.',
   sources: 'World, Polymarket and Kalshi',
 }
 

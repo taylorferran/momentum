@@ -8,7 +8,7 @@ import clsx from 'clsx'
 import { useMemo, useState } from 'react'
 import { VENUE_LABEL } from '@/lib/model/types'
 import { exposure, lock, outcomes } from '@/lib/model/hedge'
-import { money, openIsolated, perpsBook } from '@/lib/sim/exchange'
+import { money } from '@/lib/sim/exchange'
 import { useGame } from '../screens/data'
 import { VenueIcon } from '../ui'
 import { useExchange } from './exchange'
@@ -22,7 +22,7 @@ export function LockProfit() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const e = useMemo(() => exposure(d.game, feed.result, d.positions, d.state.markets), [d.game, feed.result, d.positions, d.state.markets])
-  const book = perpsBook(x.fs, feed.result, x.acct, Math.abs(e.net))
+  const book = x.book(feed.result, Math.abs(e.net))
   const price = e.net > 0 ? book.bids[0]?.price : book.asks[0]?.price
   const l = price === undefined ? null : lock(e, price, share / 100)
   const now = outcomes(e, null)
@@ -55,11 +55,11 @@ export function LockProfit() {
           {e.left.length > 0 && <p className="mt-2 text-[12px] text-muted">Not counted: {e.left.map((y) => `${VENUE_LABEL[y.p.venue]} ${y.p.marketTitle} (${y.why.toLowerCase()})`).join('; ')}.</p>}
 
           <div className="mt-4 grid grid-cols-2 gap-3">
-            <div className="rounded-[14px] bg-black/[0.03] p-3">
+            <div className="rounded-[14px] bg-tint/[0.04] p-3">
               <p className="text-[12px] text-muted">Today, if {feed.short} {feed.result === 'draw' ? 'happens' : 'win'}</p>
               <p className={clsx('text-[20px] font-medium tabular-nums', now.ifWin >= 0 ? 'text-up' : 'text-down')}>{money(now.ifWin, true)}</p>
             </div>
-            <div className="rounded-[14px] bg-black/[0.03] p-3">
+            <div className="rounded-[14px] bg-tint/[0.04] p-3">
               <p className="text-[12px] text-muted">Today, if not</p>
               <p className={clsx('text-[20px] font-medium tabular-nums', now.ifLose >= 0 ? 'text-up' : 'text-down')}>{money(now.ifLose, true)}</p>
             </div>
@@ -69,7 +69,7 @@ export function LockProfit() {
             <>
               <div className="mt-4">
                 <div className="flex justify-between text-[13px]"><span className="text-muted">Hedge</span><span className="tabular-nums">{share}% · {l ? `${l.side} ${l.size.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${feed.short} at ${((l.price) * 100).toFixed(1)}¢` : '-'}</span></div>
-                <input type="range" min={0} max={100} step={5} value={share} onChange={(ev) => setShare(Number(ev.target.value))} aria-label="Share of exposure to hedge" className="mt-1 w-full accent-[#177AEB]" />
+                <input type="range" min={0} max={100} step={5} value={share} onChange={(ev) => setShare(Number(ev.target.value))} aria-label="Share of exposure to hedge" className="mt-1 w-full accent-accent" />
               </div>
               <div className="mt-3 grid grid-cols-2 gap-3">
                 <div className="rounded-[14px] bg-accent/[0.06] p-3">
@@ -84,7 +84,7 @@ export function LockProfit() {
               {l && (
                 <p className="mt-3 text-[12px] leading-snug text-muted">
                   Ties up {money(l.collateral)} in a covered isolated account until full time; it can’t be liquidated. Fees {money(l.fees)}.
-                  Winnings arrive in two places: the venue pays your bet, Gameday pays the hedge.
+                  Winnings arrive in two places: the venue pays your bet, Momentum pays the hedge.
                   {feed.status === 'halted' && ' The Feed is halted right now, so this waits for a Live price.'}
                 </p>
               )}
@@ -93,7 +93,7 @@ export function LockProfit() {
                 onClick={async () => {
                   if (!l) return
                   setBusy(true); setError(null)
-                  const r = await x.run(`lock ${feed.result} ${l.side} ${l.size}`, l.collateral + l.fees, (a, via) => openIsolated(a, x.fs, feed.result, l.side, l.size, 'Lock profit', via))
+                  const r = await x.act(`lock ${feed.result} ${l.side} ${l.size}`, l.collateral + l.fees, { kind: 'lock', result: feed.result, side: l.side, size: l.size, label: 'Lock profit' })
                   setBusy(false)
                   if (!r.ok) setError(r.message)
                 }}

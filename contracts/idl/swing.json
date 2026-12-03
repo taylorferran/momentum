@@ -984,6 +984,179 @@
       ]
     },
     {
+      "name": "place_order_acct",
+      "docs": [
+        "Trade from a Perps trading account instead of the wallet: deposit once, trade Swing and",
+        "Perps from the same money. The account's owner or its trading key (the one-tap session key)",
+        "signs; `payer` funds the balance account's rent, so a fee payer such as Kora can cover it.",
+        "A buy is paid from the account (Perps' `swing_pay`); shares stay in this market's escrows,",
+        "recorded in the owner's `SwingBalance`; a sale's proceeds go straight back to the account,",
+        "and `settle` pays what is left once the window is decided. Takes liquidity only: nothing rests."
+      ],
+      "discriminator": [
+        203,
+        88,
+        198,
+        116,
+        222,
+        50,
+        163,
+        50
+      ],
+      "accounts": [
+        {
+          "name": "actor",
+          "docs": [
+            "The trading account's owner or its trading key (the one-tap session key)."
+          ],
+          "signer": true
+        },
+        {
+          "name": "payer",
+          "docs": [
+            "Funds the balance account's rent: anyone, such as a Kora fee payer."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "up_mint",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "down_mint",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "up_escrow",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "down_escrow",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "treasury",
+          "writable": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "trader",
+          "docs": [
+            "The owner's Perps cross account, which pays and is paid. Perps checks the signer again."
+          ],
+          "writable": true
+        },
+        {
+          "name": "balance",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  97,
+                  108,
+                  97,
+                  110,
+                  99,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              },
+              {
+                "kind": "account",
+                "path": "trader.authority",
+                "account": "Trader"
+              }
+            ]
+          }
+        },
+        {
+          "name": "perps_config"
+        },
+        {
+          "name": "perps_vault",
+          "writable": true
+        },
+        {
+          "name": "perps_program",
+          "address": "CCPm6x1yEfSi3GWrwXVJr81K68BdXoE7yh2b3hpVBgwg"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "PlaceOrderArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "record_beat",
       "docs": [
         "Anyone, after the start: the price to beat is the TWAP of the first Live sample at or",
@@ -1286,6 +1459,121 @@
       ]
     },
     {
+      "name": "settle",
+      "docs": [
+        "Anyone, once a window is decided: pay what a wallet holds in it into that wallet's Perps",
+        "trading account (portfolio 0, the cross account). Shares are burned from the escrows at $1,",
+        "$0 or 50c, plus any money credited to the balance. The keeper runs this for every holder,",
+        "so winnings arrive on their own."
+      ],
+      "discriminator": [
+        175,
+        42,
+        185,
+        87,
+        144,
+        131,
+        102,
+        212
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "up_mint",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "down_mint",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "up_escrow",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "down_escrow",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "balance",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  97,
+                  108,
+                  97,
+                  110,
+                  99,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              },
+              {
+                "kind": "account",
+                "path": "balance.owner",
+                "account": "SwingBalance"
+              }
+            ]
+          }
+        },
+        {
+          "name": "trader",
+          "docs": [
+            "The owner's cross account in portfolio 0 (so a market maker's own Perps book is never paid into)."
+          ],
+          "writable": true
+        },
+        {
+          "name": "perps_config"
+        },
+        {
+          "name": "perps_vault",
+          "writable": true
+        },
+        {
+          "name": "perps_program",
+          "address": "CCPm6x1yEfSi3GWrwXVJr81K68BdXoE7yh2b3hpVBgwg"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "split",
       "docs": [
         "1 gUSDC in, 1 Up and 1 Down out (in base units)."
@@ -1424,6 +1712,19 @@
         252,
         217
       ]
+    },
+    {
+      "name": "Trader",
+      "discriminator": [
+        74,
+        133,
+        32,
+        105,
+        47,
+        50,
+        5,
+        238
+      ]
     }
   ],
   "events": [
@@ -1529,6 +1830,19 @@
         1,
         255,
         147
+      ]
+    },
+    {
+      "name": "Settled",
+      "discriminator": [
+        232,
+        210,
+        40,
+        17,
+        142,
+        124,
+        145,
+        238
       ]
     },
     {
@@ -1655,6 +1969,26 @@
       "code": 6021,
       "name": "Overflow",
       "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6022,
+      "name": "NotEnoughShares",
+      "msg": "Not enough shares to sell"
+    },
+    {
+      "code": 6023,
+      "name": "Unauthorized",
+      "msg": "Only the account's owner or its trading key can trade it"
+    },
+    {
+      "code": 6024,
+      "name": "WrongAccount",
+      "msg": "That isn't the owner's trading account"
+    },
+    {
+      "code": 6025,
+      "name": "TakeOnly",
+      "msg": "Orders from a trading account take liquidity only (IOC, FOK or Market)"
     }
   ],
   "types": [
@@ -1716,6 +2050,79 @@
           {
             "name": "down",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Conditional",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "id",
+            "type": "u32"
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          },
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "trigger",
+            "type": "u8"
+          },
+          {
+            "name": "trigger_price_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "param_a",
+            "docs": [
+              "NextScoreBy: 0 home, 1 away. PeriodEnds: the period. ScoreIs: home score."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "param_b",
+            "docs": [
+              "ScoreIs: away score."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "play_seq_at",
+            "type": "u32"
+          },
+          {
+            "name": "score_home_at",
+            "type": "u16"
+          },
+          {
+            "name": "score_away_at",
+            "type": "u16"
+          },
+          {
+            "name": "buy",
+            "type": "bool"
+          },
+          {
+            "name": "lots",
+            "docs": [
+              "0 = the whole position (closing orders)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "slippage_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "reduce_only",
+            "type": "bool"
           }
         ]
       }
@@ -2091,6 +2498,54 @@
       }
     },
     {
+      "name": "Position",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "docs": [
+              "Default (all zeros) = empty slot."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "lots",
+            "type": "i64"
+          },
+          {
+            "name": "quote",
+            "docs": [
+              "|entry notional| in micro-USDC; entry = quote / |lots|."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "funding_snapshot",
+            "type": "i128"
+          },
+          {
+            "name": "bid_lots",
+            "docs": [
+              "Resting non-reduce-only lots, for initial margin."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "ask_lots",
+            "type": "u64"
+          },
+          {
+            "name": "last_mark_ppm",
+            "docs": [
+              "The last mark this account saw for the market (used for margin when it isn't passed)."
+            ],
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
       "name": "Redeemed",
       "type": {
         "kind": "struct",
@@ -2183,6 +2638,34 @@
           },
           {
             "name": "DecrementTake"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Settled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "up",
+            "type": "u64"
+          },
+          {
+            "name": "down",
+            "type": "u64"
+          },
+          {
+            "name": "paid",
+            "type": "u64"
           }
         ]
       }
@@ -2398,6 +2881,82 @@
           {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Trader",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "position_authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "portfolio",
+            "type": "u8"
+          },
+          {
+            "name": "subaccount",
+            "type": "u8"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "collateral",
+            "docs": [
+              "Deposits plus realised PnL, funding and fees. Can go negative; the backstop covers that."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "covered",
+            "docs": [
+              "An isolated account whose collateral covers the most its position can lose: never liquidated."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "has_spline",
+            "type": "bool"
+          },
+          {
+            "name": "positions",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "Position"
+                  }
+                },
+                8
+              ]
+            }
+          },
+          {
+            "name": "conditionals",
+            "type": {
+              "array": [
+                {
+                  "defined": {
+                    "name": "Conditional"
+                  }
+                },
+                8
+              ]
+            }
+          },
+          {
+            "name": "next_conditional_id",
+            "type": "u32"
           }
         ]
       }

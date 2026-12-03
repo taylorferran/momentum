@@ -1,0 +1,10 @@
+# The fee payer's key, read from the environment (pnpm kora sets it from
+# ~/.config/gameday/relayer.json). Never put a key in this file.
+[signer_pool]
+strategy = "round_robin"
+
+[[signers]]
+name = "relayer"
+type = "memory"
+private_key_env = "KORA_PRIVATE_KEY"
+weight = 1

@@ -21,7 +21,7 @@ export function Attestation({ variant, onConfirm, onCancel }: {
       <div className="mt-4 space-y-2">
         {copy.checkboxes.map((text, i) => (
           <label key={i} className="flex cursor-pointer items-start gap-3 well rounded-[14px] p-3.5 text-sm leading-5">
-            <input type="checkbox" checked={ticked[i]} disabled={saving} className="mt-px size-5 shrink-0 accent-[#177aeb]"
+            <input type="checkbox" checked={ticked[i]} disabled={saving} className="mt-px size-5 shrink-0 accent-accent"
               onChange={(e) => setTicked(ticked.map((v, j) => (j === i ? e.target.checked : v)))} />
             {text}
           </label>
@@ -39,7 +39,7 @@ export function Attestation({ variant, onConfirm, onCancel }: {
             setSaving(false)
             if (err) setError(err)
           }}
-          className="flex h-12 flex-[1.4] items-center justify-center gap-2 rounded-full pill-on text-sm font-medium disabled:bg-none disabled:bg-black/[0.06] disabled:text-muted disabled:shadow-none">
+          className="flex h-12 flex-[1.4] items-center justify-center gap-2 rounded-full pill-on text-sm font-medium disabled:bg-none disabled:bg-tint/[0.08] disabled:text-muted disabled:shadow-none">
           {saving && <Spinner />}{copy.confirmLabel}
         </button>
       </div>

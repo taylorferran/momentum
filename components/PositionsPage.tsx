@@ -55,7 +55,7 @@ export function PositionsPage() {
           const mine = held.get(g.id)!
           return (
             <Panel key={g.id}>
-              <Link href={`/game/${g.id}`} className="-m-2 flex items-center gap-3 rounded-[14px] p-2 hover:bg-black/[0.03]">
+              <Link href={`/game/${g.id}`} className="-m-2 flex items-center gap-3 rounded-[14px] p-2 hover:bg-tint/[0.04]">
                 <span className="flex -space-x-2.5"><TeamBall team={g.away} size={38} lit /><TeamBall team={g.home} size={38} lit /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[17px] font-medium tracking-tight">{g.away.short} at {g.home.short}{g.score && g.status !== 'scheduled' ? <span className="ml-2 text-second tabular-nums">{g.score.away}-{g.score.home}</span> : null}</span>

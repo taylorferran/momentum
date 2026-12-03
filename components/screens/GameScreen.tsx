@@ -110,7 +110,7 @@ function WinChance() {
   const p = l === 'home' ? g.homeWin : 1 - g.homeWin
   return (
     <div className="mt-4 max-w-md">
-      <div className="flex h-1.5 overflow-hidden rounded-full bg-[#ececef]" aria-hidden><span className="h-full bg-accent transition-[width] duration-500" style={{ width: `${Math.round(p * 100)}%` }} /></div>
+      <div className="flex h-1.5 overflow-hidden rounded-full bg-track" aria-hidden><span className="h-full bg-accent transition-[width] duration-500" style={{ width: `${Math.round(p * 100)}%` }} /></div>
       <p className="mt-1.5 flex justify-between text-[13px] text-muted tabular-nums">
         <span>{g[l].short} {Math.round(p * 100)}%</span><span className="text-dim">Win chance, ESPN</span><span>{100 - Math.round(p * 100)}% {g[r].short}</span>
       </p>
@@ -186,10 +186,10 @@ function PriceTable({ b }: { b: Board }) {
         </div>
         {rows.map((r) => (
           <div key={r.key} role="row" style={cols}
-            className={clsx('grid items-center gap-1 border-b border-line px-3 py-1.5 last:border-b-0 md:px-4', r.key === row.key && 'bg-[#fafafb]')}>
+            className={clsx('grid items-center gap-1 border-b border-line px-3 py-1.5 last:border-b-0 md:px-4', r.key === row.key && 'bg-tint/[0.03]')}>
             <button role="rowheader" onClick={() => setPicked(r.key)} aria-pressed={r.key === row.key}
               className="flex min-h-11 min-w-0 items-center gap-2.5 text-left">
-              {r.team ? <TeamBall team={d.game[r.team]} size={28} /> : <span aria-hidden className="size-7 shrink-0 rounded-full bg-[#ececef]" />}
+              {r.team ? <TeamBall team={d.game[r.team]} size={28} /> : <span aria-hidden className="size-7 shrink-0 rounded-full bg-track" />}
               <span className="truncate text-[15px] font-medium">{r.label}</span>
             </button>
             {b.venues.map((v) => <PriceCell key={v} row={r} venue={v} cell={r.cells[v]} />)}
@@ -217,7 +217,7 @@ function PriceCell({ row, venue, cell }: { row: BoardRow; venue: Venue; cell: Ce
   const best = row.best === venue
   const price = cents(cell.price)
   const style = clsx('mx-auto flex h-10 w-full max-w-[84px] items-center justify-center rounded-[10px] text-[15px] tabular-nums transition-colors',
-    best ? 'bg-accent/[0.08] font-semibold text-accent hover:bg-accent/[0.14]' : 'font-medium hover:bg-black/[0.04]')
+    best ? 'bg-accent/[0.08] font-semibold text-accent hover:bg-accent/[0.14]' : 'font-medium hover:bg-tint/[0.05]')
   const body = <Tick k={price}>{price}</Tick>
   const what = `${row.label} on ${VENUE_LABEL[venue]}, ${price}${best ? ', cheapest' : ''}`
   if (venue === 'polymarket' && d.state.meta.mode === 'live' && cell.market.status === 'open') {
@@ -249,7 +249,7 @@ function RowChart({ row }: { row: BoardRow }) {
   )
 }
 
-const LIGHT = { winning: 'bg-up', won: 'bg-up', losing: 'bg-down', lost: 'bg-[#c9c9d0]', level: 'bg-dim', unknown: 'bg-[#d8d8df]' } as const
+const LIGHT = { winning: 'bg-up', won: 'bg-up', losing: 'bg-down', lost: 'bg-faint', level: 'bg-dim', unknown: 'bg-faint' } as const
 
 /** The card on the right: how you're doing on this game, and each bet. */
 function YourBets({ notice }: { notice?: ReactNode }) {
@@ -388,7 +388,7 @@ function Words() {
       {d.words.map((r) => (
         <li key={r.m.id}>
           <button onClick={() => d.openWord(r.m.id)} aria-label={wordAria(r)}
-            className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-[#fafafb] md:px-5">
+            className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-tint/[0.03] md:px-5">
             <Dot r={r} />
             <span className="min-w-0 flex-1">
               <span className={clsx('flex items-baseline gap-2 text-[15px] font-medium', r.missed && 'text-muted line-through')}>
@@ -408,7 +408,7 @@ function Words() {
 function Dot({ r }: { r: WordRow }) {
   return (
     <span aria-hidden className={clsx('flex size-7 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold',
-      r.said ? 'bg-up text-white' : r.missed ? 'bg-[#ececef] text-dim' : r.held.length ? 'bg-accent text-white' : 'bg-[#ececef] text-second')}>
+      r.said ? 'bg-up text-page' : r.missed ? 'bg-track text-dim' : r.held.length ? 'bg-accent text-on-accent' : 'bg-track text-second')}>
       {r.said ? '✓' : r.name[0]?.toUpperCase()}
     </span>
   )

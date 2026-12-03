@@ -14,13 +14,14 @@ cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-idl = []
 no-log-ix-name = []
-idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build", "feed/idl-build"]
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build", "feed/idl-build", "perps/idl-build"]
 
 [dependencies]
 anchor-lang = { workspace = true }
 anchor-spl = { workspace = true }
 book = { path = "../../crates/book", package = "gameday-book" }
 feed = { path = "../feed", features = ["cpi"] }
+perps = { path = "../perps", features = ["cpi"] }
 
 [lints.rust]
 unexpected_cfgs = "allow"

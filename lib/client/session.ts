@@ -73,7 +73,7 @@ export async function supported(): Promise<boolean> {
 
 export function grantText(wallet: string, key: string, expires: number, l: Limits): string {
   return [
-    'Gameday one-tap trading',
+    'Momentum one-tap trading',
     '',
     `Wallet: ${wallet}`,
     `Session key: ${key}`,
@@ -100,17 +100,35 @@ function save(s: Session | null, wallet: string) {
   try { s ? localStorage.setItem(META(wallet), JSON.stringify(s)) : localStorage.removeItem(META(wallet)) } catch { /* private mode */ }
 }
 
-/** One Solflare signature: makes the key, signs the grant, keeps both. */
-export async function start(c: Connected, limits: Limits): Promise<Session> {
+/**
+ * One Solflare signature. `grant` signs whatever makes the key count: on devnet
+ * the transaction that delegates the Perps account to it and gives it SOL for
+ * fees; without the programs, the grant text.
+ */
+export async function start(c: Connected, limits: Limits, grant?: (key: string, pair: CryptoKeyPair) => Promise<string>): Promise<Session> {
   const wallet = c.account.address
   const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify']) as CryptoKeyPair
   const raw = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))
   const key = b58.decode(raw)
   const expires = Date.now() + limits.hours * 3600_000
-  const sig = await signMessage(c, grantText(wallet, key, expires, limits))
+  const signature = grant ? await grant(key, pair) : b58.decode(await signMessage(c, grantText(wallet, key, expires, limits)))
   await idb('readwrite', (s) => s.put(pair, wallet))
-  const session: Session = { wallet, key, expires, limits, spent: 0, grant: b58.decode(sig), created: Date.now() }
+  const session: Session = { wallet, key, expires, limits, spent: 0, grant: signature, created: Date.now() }
   save(session, wallet)
+  return session
+}
+
+/** The session's key pair, for signing transactions with it. */
+export async function keyPair(s: Session): Promise<CryptoKeyPair> {
+  const pair = await idb<CryptoKeyPair | undefined>('readonly', (st) => st.get(s.wallet))
+  if (!pair) throw new Error('The session key is gone from this browser')
+  return pair
+}
+
+/** Count an order's risk against the session's caps. */
+export function spend(s: Session, risk: number): Session {
+  const session = { ...s, spent: s.spent + risk }
+  save(session, s.wallet)
   return session
 }
 

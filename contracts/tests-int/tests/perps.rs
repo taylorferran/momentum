@@ -51,7 +51,7 @@ fn setup(env: &mut Env) -> P {
     env.ok(
         &[ix(
             perps::ID,
-            perps::accounts::CreateTrader { authority: a, trader: bs, system_program: system_program::ID },
+            perps::accounts::CreateTrader { authority: a, payer: a, trader: bs, system_program: system_program::ID },
             perps::instruction::CreateTrader { portfolio: 9, subaccount: 0 },
         )],
         &[],
@@ -107,7 +107,7 @@ fn add_trader(env: &mut Env, kp: &Keypair, portfolio: u8, sub: u8) -> Pubkey {
     env.ok(
         &[ix(
             perps::ID,
-            perps::accounts::CreateTrader { authority: kp.pubkey(), trader: t, system_program: system_program::ID },
+            perps::accounts::CreateTrader { authority: kp.pubkey(), payer: kp.pubkey(), trader: t, system_program: system_program::ID },
             perps::instruction::CreateTrader { portfolio, subaccount: sub },
         )],
         &[kp],

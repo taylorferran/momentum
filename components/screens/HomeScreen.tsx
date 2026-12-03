@@ -64,47 +64,36 @@ function useWindowLeft(windowS = 300): number {
 }
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
+/** The top of the page: the headline across the full width, the punch line centred under it, then the market to trade now. */
 function Hero({ h }: { h: HomeData }) {
   const venues = usePriced()
   const g = h.market
   return (
-    <section className="grid items-center gap-x-12 gap-y-8 pt-2 md:pt-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-      <div className="min-w-0">
-        <p className="flex flex-wrap items-center gap-2 text-[14px] text-muted">
-          <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-up/10 px-2.5 text-[12px] font-semibold text-up">
-            <span className="size-1.5 rounded-full bg-up animate-live" />Devnet, test USDC
-          </span>
-          <span className="flex -space-x-1">{venues.map((v) => <VenueIcon key={v} venue={v} size={22} />)}</span>
-          Priced by {PITCH.sources}
+    <section className="pt-2 md:pt-4">
+      <p className="flex flex-wrap items-center justify-center gap-2 text-[14px] text-muted">
+        <span className="flex -space-x-1">{venues.map((v) => <VenueIcon key={v} venue={v} size={22} />)}</span>
+        Priced by {PITCH.sources}
+      </p>
+      <div className="@container mt-4 text-center">
+        {/* One line at every width: the size follows the page (the line is 8.26em wide in Big Shoulders 800). */}
+        <h1 className="whitespace-nowrap font-display text-[length:clamp(40px,11.6cqi,180px)] font-extrabold uppercase leading-[0.86]">
+          {PITCH.title.slice(0, -PITCH.mark.length)}<span className="momentum-word">{PITCH.mark}</span>
+        </h1>
+        {/* One line from small tablets up: 26.78em wide in Archivo 500, so 3.6cqi fits. Phones wrap it. */}
+        <p className="mt-5 text-balance text-[19px] font-medium leading-snug tracking-[-0.01em] sm:whitespace-nowrap sm:text-[length:clamp(15px,3.6cqi,34px)] md:mt-7">
+          {PITCH.hook} <span className="text-muted">{PITCH.sub}</span>
         </p>
-        <h1 className="mt-5 max-w-2xl text-balance text-[44px] font-medium leading-[1.02] tracking-tight md:text-[64px]">{PITCH.title}</h1>
-        <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-muted md:text-[19px]">{PITCH.sub}</p>
-        <div className="mt-8 flex flex-wrap gap-3">
-          {g ? (
-            <>
-              <Link href={perps(g)} className="pill-accent flex h-13 items-center rounded-[14px] px-6 py-3.5 text-[16px] font-medium">Trade {g.home.short} perps</Link>
-              <Link href={swing(g)} className="pill flex h-13 items-center rounded-[14px] px-6 py-3.5 text-[16px] font-medium">Play Swing</Link>
-            </>
-          ) : <p className="text-[15px] text-muted">{h.loading ? 'Loading markets' : 'No game is priced right now.'}</p>}
-          {h.demo && !h.replayMode && (
-            <button onClick={h.watchDemo} className="flex h-13 items-center gap-2 rounded-[14px] px-4 py-3.5 text-[15px] font-medium text-accent hover:underline">
-              <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden><path d="M8 5v14l11-7z" /></svg>
-              See it on a real game
-            </button>
-          )}
-        </div>
-        <dl className="mt-10 grid max-w-xl grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
-          {([['3', 'venues in every price'], ['5 min', 'Swing windows'], ['5x', 'most leverage'], ['1 tap', 'per trade, after one approval']] as const).map(([v, k]) => (
-            <div key={k} className="flex flex-col-reverse"><dt className="text-[13px] leading-snug text-muted">{k}</dt><dd className="text-[28px] font-medium tracking-tight tabular-nums">{v}</dd></div>
-          ))}
-        </dl>
       </div>
-      {g && <LiveMarket g={g} h={h} />}
+      {g ? <LiveMarket g={g} h={h} />
+        : <p className="mt-10 text-center text-[15px] text-muted">{h.loading ? 'Loading markets' : 'No game is priced right now.'}</p>}
     </section>
   )
 }
 
-/** The market to trade now: the index for each result, the Swing window's clock, and the four buttons. */
+/**
+ * The market to trade now, as one wide strip: the match, the index for each
+ * result, the Swing window with its clock, and Perps. Stacks on a phone.
+ */
 function LiveMarket({ g, h }: { g: Game; h: HomeData }) {
   const all = usePriced()
   const odds = useOdds(g)
@@ -112,62 +101,76 @@ function LiveMarket({ g, h }: { g: Game; h: HomeData }) {
   const [a, b] = sidesOf(g)
   const scored = g.score && g.status !== 'scheduled'
   const mine = h.held.get(g.id) ?? []
+  const home = indexPrice(odds, 'home', all)
+  const cell = 'flex min-w-0 flex-col p-5 md:p-6'
   return (
-    <section aria-label="The market to trade now" className="puff rounded-[28px] p-5 md:p-6">
-      <p className="flex items-center gap-1.5 text-[13px] text-muted" suppressHydrationWarning>
-        {g.status === 'live' && <span className="size-1.5 rounded-full bg-down animate-live" />}
-        {g.status === 'live' ? 'Live now' : 'Up next'} · {LEAGUE_LABEL[g.league]} · {status(g)}
-      </p>
-      <div className="mt-4 space-y-2">
-        {[a, b].map((s) => (
-          <p key={s} className="flex items-center gap-3">
-            <TeamBall team={g[s]} size={34} />
-            <span className="min-w-0 flex-1 truncate text-[17px] font-medium">{g[s].name}</span>
-            {scored && <span className="text-[24px] font-medium tabular-nums">{g.score![s]}</span>}
+    <section aria-label="The market to trade now" className="puff mt-10 overflow-hidden rounded-[28px] md:mt-14">
+      <div className="grid divide-y divide-line lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0">
+        <div className={cell}>
+          <p className="flex items-center gap-1.5 text-[13px] text-muted" suppressHydrationWarning>
+            {g.status === 'live' && <span className="size-1.5 rounded-full bg-down animate-live" />}
+            {g.status === 'live' ? 'Live now' : 'Up next'} · {LEAGUE_LABEL[g.league]} · {status(g)}
           </p>
-        ))}
-      </div>
-      <ul className="mt-5 space-y-2.5" aria-label="Index for each result">
-        {resultsOf(g).map((r) => {
-          const ix = indexPrice(odds, r, all)
-          return (
-            <li key={r}>
-              <div className="flex items-baseline justify-between text-[15px]">
-                <span className="text-second">{resultName(g, r)}{r !== 'draw' && ' to win'}</span>
-                <span className="flex items-center gap-2">
-                  {ix && <span className="flex -space-x-1" title={`Median of ${ix.venues.map((v) => VENUE_LABEL[v]).join(', ')}`}>{ix.venues.map((v) => <VenueIcon key={v} venue={v} size={14} />)}</span>}
-                  <span className="text-[20px] font-medium tabular-nums">{ix ? <Tick k={Math.round(ix.price * 1000)}>{cents(ix.price)}</Tick> : '-'}</span>
-                </span>
-              </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-black/[0.06]" aria-hidden>
-                <div className="h-full rounded-full bg-accent transition-[width] duration-700" style={{ width: `${(ix?.price ?? 0) * 100}%` }} />
-              </div>
-            </li>
-          )
-        })}
-      </ul>
-      <div className="mt-5 rounded-[18px] bg-black/[0.03] p-3">
-        <p className="flex items-center justify-between text-[13px]">
-          <span className="font-medium">Swing: {g.home.short} up or down?</span>
-          <span className="text-muted tabular-nums" suppressHydrationWarning>{h.replayMode ? '20s windows' : `ends in ${mmss(left)}`}</span>
-        </p>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <Link href={swing(g)} className="pill-yes flex h-11 items-center justify-center rounded-[12px] text-[15px] font-semibold">▲ Up</Link>
-          <Link href={swing(g)} className="pill-no flex h-11 items-center justify-center rounded-[12px] text-[15px] font-semibold">▼ Down</Link>
+          <div className="mt-4 space-y-2.5">
+            {[a, b].map((s) => (
+              <p key={s} className="flex items-center gap-3">
+                <TeamBall team={g[s]} size={38} />
+                <span className="min-w-0 flex-1 truncate text-[18px] font-medium">{g[s].name}</span>
+                {scored && <span className="text-[26px] font-semibold tabular-nums">{g.score![s]}</span>}
+              </p>
+            ))}
+          </div>
+          <Link href={`/game/${g.id}`} className="mt-auto flex items-center gap-1 pt-5 text-[14px] font-medium text-muted hover:text-ink">
+            Every price for this game
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden><path d="m9 6 6 6-6 6" /></svg>
+          </Link>
         </div>
-      </div>
-      <div className="mt-3 rounded-[18px] bg-black/[0.03] p-3">
-        <p className="flex items-center justify-between text-[13px]">
-          <span className="font-medium">Perps on {g.home.short} to win</span>
-          <span className="text-muted">up to 5x</span>
-        </p>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <Link href={perps(g)} className="pill flex h-11 items-center justify-center rounded-[12px] text-[15px] font-semibold text-up">Long</Link>
-          <Link href={perps(g)} className="pill flex h-11 items-center justify-center rounded-[12px] text-[15px] font-semibold text-down">Short</Link>
+
+        <div className={cell}>
+          <p className="text-[13px] text-muted">The index: the middle of the venues</p>
+          <ul className="mt-4 space-y-3.5" aria-label="Index for each result">
+            {resultsOf(g).map((r) => {
+              const ix = indexPrice(odds, r, all)
+              return (
+                <li key={r}>
+                  <div className="flex items-baseline justify-between text-[15px]">
+                    <span className="text-second">{resultName(g, r)}{r !== 'draw' && ' to win'}</span>
+                    <span className="flex items-center gap-2">
+                      {ix && <span className="flex -space-x-1" title={`Median of ${ix.venues.map((v) => VENUE_LABEL[v]).join(', ')}`}>{ix.venues.map((v) => <VenueIcon key={v} venue={v} size={14} />)}</span>}
+                      <span className="text-[22px] font-semibold tabular-nums">{ix ? <Tick k={Math.round(ix.price * 1000)}>{cents(ix.price)}</Tick> : '-'}</span>
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-tint/[0.08]" aria-hidden>
+                    <div className="h-full rounded-full bg-accent transition-[width] duration-700" style={{ width: `${(ix?.price ?? 0) * 100}%` }} />
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+
+        <div className={cell}>
+          <p className="flex items-center justify-between text-[13px] text-muted"><span>Swing · {g.home.short} up or down?</span><span>5 min</span></p>
+          <p className="mt-3 text-[13px] text-muted">{h.replayMode ? 'Windows in this replay' : 'This window ends in'}</p>
+          <p className="text-[44px] font-semibold leading-none tracking-[-0.03em] tabular-nums" suppressHydrationWarning>{h.replayMode ? '20s' : mmss(left)}</p>
+          <div className="mt-auto grid grid-cols-2 gap-2 pt-5">
+            <Link href={swing(g)} className="pill-yes flex h-12 items-center justify-center rounded-[12px] text-[15px] font-semibold">▲ Up</Link>
+            <Link href={swing(g)} className="pill-no flex h-12 items-center justify-center rounded-[12px] text-[15px] font-semibold">▼ Down</Link>
+          </div>
+        </div>
+
+        <div className={cell}>
+          <p className="flex items-center justify-between text-[13px] text-muted"><span>Perps · {g.home.short} to win</span><span>up to 5x</span></p>
+          <p className="mt-3 text-[13px] text-muted">Index now</p>
+          <p className="text-[44px] font-semibold leading-none tracking-[-0.03em] tabular-nums">{home ? cents(home.price) : '-'}</p>
+          <div className="mt-auto grid grid-cols-2 gap-2 pt-5">
+            <Link href={perps(g)} className="pill flex h-12 items-center justify-center rounded-[12px] text-[15px] font-semibold text-up">Long</Link>
+            <Link href={perps(g)} className="pill flex h-12 items-center justify-center rounded-[12px] text-[15px] font-semibold text-down">Short</Link>
+          </div>
         </div>
       </div>
       {mine.length > 0 && (
-        <Link href={perps(g)} className="mt-3 flex items-center justify-between rounded-[14px] px-1 text-[14px] text-second hover:text-ink">
+        <Link href={perps(g)} className="flex items-center justify-between border-t border-line px-5 py-3.5 text-[14px] text-second hover:bg-tint/[0.03] hover:text-ink md:px-6">
           <span>You hold {mine.length} {mine.length === 1 ? 'bet' : 'bets'} here: lock the profit</span>
           <Pnl value={exposure(mine).pnlUsd} className="font-medium" />
         </Link>
@@ -220,7 +223,7 @@ function Days({ list, h }: { list: Game[]; h: HomeData }) {
     <div className="flat overflow-hidden rounded-[20px]">
       {byDay(shown).map(([day, games]) => (
         <div key={day}>
-          <h3 className="border-b border-line bg-[#fafafb] px-4 py-2 text-[13px] text-muted md:px-5">{day}</h3>
+          <h3 className="border-b border-line bg-tint/[0.03] px-4 py-2 text-[13px] text-muted md:px-5">{day}</h3>
           <ul className="divide-y divide-line">{games.map((g) => <li key={g.id}><Row g={g} h={h} /></li>)}</ul>
         </div>
       ))}
@@ -258,7 +261,7 @@ function Row({ g, h }: { g: Game; h: HomeData }) {
   const ix = resultsOf(g).map((r) => [r, indexPrice(odds, r, venues)] as const)
   const priced = g.status !== 'final' && ix.some(([, x]) => x)
   return (
-    <div className="flex min-h-16 items-center gap-3 px-4 py-3 transition-colors hover:bg-[#fafafb] md:px-5">
+    <div className="flex min-h-16 items-center gap-3 px-4 py-3 transition-colors hover:bg-tint/[0.03] md:px-5">
       <Link href={priced ? perps(g) : `/game/${g.id}`} className="flex min-w-0 flex-1 items-center gap-3">
         <span className="flex -space-x-2"><TeamBall team={g[a]} size={36} /><TeamBall team={g[b]} size={36} /></span>
         <span className="min-w-0 flex-1">

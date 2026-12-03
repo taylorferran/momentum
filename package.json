@@ -1,8 +1,8 @@
 {
-  "name": "gameday",
+  "name": "momentum",
   "version": "0.1.0",
   "private": true,
-  "description": "Gameday: one live screen for every NFL and soccer bet a Solana wallet holds on Mentioned, World and Polymarket.",
+  "description": "Momentum: trade the momentum of an NFL or soccer game. Five-minute Up or Down windows and perps up to 5x on a team's win chance, priced on the median of World, Polymarket and Kalshi, on Solana.",
   "scripts": {
     "dev": "next dev -p 3100",
     "build": "next build",
@@ -12,7 +12,14 @@
     "fixture": "tsx scripts/build-fixture.ts",
     "check:live": "tsx scripts/check-live.ts",
     "record": "tsx scripts/record.ts",
-    "replay:real": "tsx scripts/build-real-replay.ts"
+    "replay:real": "tsx scripts/build-real-replay.ts",
+    "chain:setup": "tsx scripts/chain-setup.ts",
+    "chain:mint": "tsx scripts/chain-setup.ts mint",
+    "bot": "tsx bot/index.ts",
+    "chain:smoke": "tsx scripts/chain-smoke.ts",
+    "chain:check": "tsx scripts/chain-check.ts",
+    "kora": "tsx scripts/kora.ts",
+    "kora:smoke": "tsx scripts/kora-smoke.ts"
   },
   "engines": {
     "node": ">=22"
@@ -25,6 +32,7 @@
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "three": "^0.187.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -32,6 +40,7 @@
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "~5.9.3"
