@@ -147,14 +147,6 @@
   .reveal[data-in] { opacity: 1; transform: none }
 }
 
-/* A screen in the landing page's cover flow. One size for all five; desktops zoom it up where there's height for it (zoom keeps text sharp, a scale wouldn't). */
-.stage-card { width: min(84vw, 420px); height: 468px }
-@media (min-width: 1024px) { .stage-card { width: 440px; height: 480px } }
-@media (min-width: 1024px) and (min-height: 920px) { .stage-card { zoom: 1.08 } }
-@media (min-width: 1280px) and (min-height: 1020px) { .stage-card { zoom: 1.18 } }
-@media (max-height: 820px) { .stage-card { zoom: 0.88 } }
-@media (max-height: 720px) { .stage-card { zoom: 0.78 } }
-
 @layer base {
   html { background: #0a0a0a; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; color-scheme: dark }
   body { color: #f5f5f2; overflow-x: hidden }
