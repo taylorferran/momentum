@@ -26,7 +26,8 @@ import type { Address, Instruction } from '@solana/kit'
 import { adminKey, freshKey, roleKey, type Key } from './keys'
 import { ata, createAccountIx, createAtaIx, ix, PDAS, PROGRAMS, transferSolIx, UNITS } from '../lib/chain/programs'
 import { DEVNET_RPC, DEVNET_RPC_2, endpoints, Rpc, send, sleep } from '../lib/chain/send'
-import { FEED_STATUS } from '../lib/chain/accounts'
+import { FEED_STATUS, type ConditionalAcct, type FeedAcct } from '../lib/chain/accounts'
+import { SOURCE_LABEL, type Jump, type ScoreSeen } from '../lib/server/goals'
 import {
   allTraders, makerAccounts, readGame, swingAtaIxs, swingCancelAllIx, swingClaimIx, swingHolders, swingOrderIx, swingRedeemIx, swingSettleIx, windowStart, WINDOW_S,
   type ChainGame, type PerpsSide, type SwingWindow,
@@ -63,7 +64,14 @@ const LIFESPAN = BigInt(process.env.BOT_LIFESPAN_SLOTS ?? Math.max(HOUSE.lifespa
 const TICK_MS = Number(process.env.BOT_TICK_MS ?? 5_000)
 /** At most one attempt per key every `s` seconds, so work that waits on the next publish isn't retried every pass. */
 const tried = new Map<string, number>()
-const due = (key: string, s: number) => { const t = Date.now(); if ((tried.get(key) ?? 0) > t - s * 1000) return false; tried.set(key, t); return true }
+const due = (key: string, s: number) => {
+  const t = Date.now()
+  if ((tried.get(key) ?? 0) > t - s * 1000) return false
+  tried.set(key, t)
+  // Keys are per window and per market: drop the old ones so a bot left running for days doesn't grow.
+  if (tried.size > 5_000) for (const [k, at] of tried) if (at < t - 3_600_000) tried.delete(k)
+  return true
+}
 const WARMUP_S = 60
 
 interface Watched {
@@ -80,6 +88,10 @@ interface Watched {
   cg: ChainGame | null
   /** When the hub started watching: venue prices take a little while to arrive, so no halts before then. */
   since: number
+  /** A price jump halted the Feeds: no publishing until then (unix s). */
+  holdUntil: number
+  /** When the fast path last published a goal (ms). */
+  lastGoalAt: number
 }
 
 interface Ctx { admin: Key; oracle: Key; keeper: Key; house: Key; houseTrader: Address; backstop: Address; keeperUsdc: Address }
@@ -120,10 +132,13 @@ async function main() {
   log(`oracle ${oracle.address} keeper ${keeper.address} house ${house.address}`)
 
   const { LiveHub } = await import('../lib/server/live')
-  const hub = new LiveHub()
+  const hub = new LiveHub({ goals: true })
   hub.watchSlate()
   const watched = new Map<string, Watched>()
-  serveStatus()
+  // The fast path: a goal or a price jump is acted on the moment a source shows it, not on the next pass.
+  hub.goals!.onScore((sc) => { const w = watched.get(sc.gameId); if (w) void onGoal(c, w, sc).catch((e) => log(`goal ${sc.gameId}: ${(e as Error).message}`)) })
+  hub.goals!.onJump((j) => { const w = watched.get(j.gameId); if (w) void onJump(c, w, j).catch((e) => log(`jump ${j.gameId}: ${(e as Error).message}`)) })
+  serveStatus(hub)
 
   let lastPick = 0, lastKeeper = 0, lastFunding = 0, lastSol = 0
   for (;;) {
@@ -155,7 +170,7 @@ function pick(hub: InstanceType<typeof import('../lib/server/live').LiveHub>, wa
     // A game still being watched (settling) counts toward the cap: each one costs the keeper rent.
     if (!ONLY && watched.size >= MAX_GAMES) break
     log(`watching ${g.id} (${g.status})`)
-    watched.set(g.id, { id: g.id, stop: hub.watchGame(g.id), plays: new Map(), lastPublish: new Map(), lastSpline: new Map(), lastQuote: new Map(), settled: false, finalAt: null, cg: null, since: now() })
+    watched.set(g.id, { id: g.id, stop: hub.watchGame(g.id), plays: new Map(), lastPublish: new Map(), lastSpline: new Map(), lastQuote: new Map(), settled: false, finalAt: null, cg: null, since: now(), holdUntil: 0, lastGoalAt: 0 })
   }
   for (const w of watched.values()) {
     // Keep a finished game until its markets are settled, then let it go.
@@ -287,7 +302,7 @@ async function oracleFor(c: Ctx, w: Watched, side: PerpsSide, f: Feed, fs: FeedS
   const venues = new Set(f.venues.map((v) => v.venue))
   const bits = [...venues].reduce((s, v) => s | (BITS[v] ?? 0), 0)
   const enough = venues.size >= 2
-  if (f.status === 'live' && enough && f.price !== null && t > publishTs) {
+  if (f.status === 'live' && enough && f.price !== null && t > publishTs && t >= w.holdUntil) {
     const last = w.lastPublish.get(f.result)
     const moved = !last || Math.abs(last.price - f.price) >= 0.0005
     if (moved || t - (last?.t ?? 0) >= 10 || cf.status !== 0) {
@@ -431,6 +446,7 @@ async function keeperPass(c: Ctx, watched: Map<string, Watched>, funding: boolea
   if (!sides.length) return
   const byMarket = new Map(sides.map((s) => [s.addrs.market as string, s]))
   const traders = await allTraders(rpc)
+  const events = new Map<string, { trader: Address; c: ConditionalAcct }[]>()
   const { backstop, keeper } = c
   const vault = await PDAS.perpsVault()
 
@@ -463,15 +479,22 @@ async function keeperPass(c: Ctx, watched: Map<string, Watched>, funding: boolea
       }
     }
     // Triggers: try each one the Feed may have set off; the program decides, and a refused simulation costs nothing.
+    // Event triggers fire while the goal guard holds (the fast path usually beats this pass to it).
     for (const cond of acct.conditionals) {
       if (!cond.active) continue
       const s = byMarket.get(cond.market)
-      if (!s?.feed || !s.market || s.feed.status !== 0) continue
+      if (!s?.feed || !s.market || s.feed.status === 2) continue
+      if (cond.trigger > 2) {
+        const list = events.get(cond.market) ?? []
+        list.push({ trader, c: cond })
+        events.set(cond.market, list)
+      }
+      if (cond.trigger <= 2 && s.feed.status !== 0) continue
       const price = s.feed.price_ppm
       const held = acct.positions.find((p) => p.market === cond.market)?.lots ?? 0n
       const fire = cond.trigger === 1 ? (held > 0n ? price >= cond.trigger_price_ppm : held < 0n && price <= cond.trigger_price_ppm)
         : cond.trigger === 2 ? (held > 0n ? price <= cond.trigger_price_ppm : held < 0n && price >= cond.trigger_price_ppm)
-          : s.feed.play_seq > cond.play_seq_at
+          : eventFires(cond, s.feed) !== 'no'
       if (!fire) continue
       const ok = await tx(`trigger ${cond.id}`, [await ix('perps', 'trigger_conditional', {
         caller: keeper.address, market: s.addrs.market, feed: s.addrs.feed, book: s.market.book, splines: s.market.splines, trader,
@@ -479,6 +502,141 @@ async function keeperPass(c: Ctx, watched: Map<string, Watched>, funding: boolea
       if (ok) log(`fired trigger ${cond.id} for ${trader}`)
     }
   }
+  pendingEvents = events
+}
+
+// ── The goal path ─────────────────────────────────────────────────────────────
+
+/** Event triggers waiting on each Perps market, from the last keeper pass. */
+let pendingEvents = new Map<string, { trader: Address; c: ConditionalAcct }[]>()
+/** Triggers put in the same transaction as the play; the rest go straight after it. */
+const IN_BUNDLE = 3
+
+type FeedNow = Pick<FeedAcct, 'play_seq' | 'score_home' | 'score_away' | 'period' | 'last_play'>
+
+/** The Perps program's event_fires, on a Feed as it is (or will be just after a play). */
+function eventFires(cond: ConditionalAcct, f: FeedNow): 'yes' | 'no' | 'cancel' {
+  if (cond.trigger <= 2 || f.play_seq <= cond.play_seq_at) return 'no'
+  const home = f.score_home > cond.score_home_at, away = f.score_away > cond.score_away_at
+  switch (cond.trigger) {
+    case 3: return home ? 'yes' : 'no'
+    case 4: return away ? 'yes' : 'no'
+    case 5: return !home && !away ? 'no' : home && away ? 'cancel' : away === (cond.param_a === 1) ? 'yes' : 'cancel'
+    case 6: return f.period > cond.param_a || (f.period === cond.param_a && f.last_play === 3) ? 'yes' : 'no'
+    case 7: return f.score_home === cond.param_a && f.score_away === cond.param_b ? 'yes' : 'no'
+    default: return 'no'
+  }
+}
+
+const triggerIx = (c: Ctx, s: PerpsSide, trader: Address, id: number) => ix('perps', 'trigger_conditional', {
+  caller: c.keeper.address, market: s.addrs.market, feed: s.addrs.feed, book: s.market!.book, splines: s.market!.splines, trader,
+}, { id }, makerAccounts(s, trader))
+
+/** Signed once, sent to every RPC endpoint at once, no simulation. */
+const blast = (ixs: Instruction[], payer: Key, extra: Key[] = []) =>
+  send(rpc, ixs, payer, { extra: extra.map((k) => k.keys), computeUnits: 1_400_000, skipSimulation: true, noWait: true, broadcast: true })
+
+/** Wait until the cluster has the transaction (processed is enough), or it failed, or `ms` passed. */
+async function landed(sig: string, ms = 10_000): Promise<{ ok: boolean; at: number; err?: string }> {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    await sleep(150)
+    const s = await rpc.seen(sig).catch(() => null)
+    if (s) return s.err ? { ok: false, at: Date.now(), err: JSON.stringify(s.err) } : { ok: true, at: Date.now() }
+  }
+  return { ok: false, at: Date.now(), err: 'not seen' }
+}
+
+interface GoalRec {
+  game: string; score: string; scorer: 'home' | 'away'; source: string; seenAt: string
+  /** ms from first seen to the play being sent, and to it landing on chain. */
+  sentMs: number | null; onChainMs: number | null
+  triggers: number; fired: number; firedMs: number | null; note?: string
+}
+const goalLog: GoalRec[] = []
+
+/**
+ * A goal, the moment any source shows it: for each of the game's Feeds one transaction
+ * with the play and the event triggers it sets off on that market, so they fill against
+ * the book as it stood before the goal. If that transaction fails (a trigger without the
+ * margin, say), the play goes alone and each trigger after it.
+ */
+async function onGoal(c: Ctx, w: Watched, sc: ScoreSeen) {
+  const rec: GoalRec = {
+    game: w.id, score: `${sc.home}-${sc.away}`, scorer: sc.side, source: SOURCE_LABEL[sc.source], seenAt: new Date(sc.seenAt).toISOString(),
+    sentMs: null, onChainMs: null, triggers: 0, fired: 0, firedMs: null,
+  }
+  goalLog.unshift(rec)
+  goalLog.length = Math.min(goalLog.length, 50)
+  status.goals = goalLog.slice(0, 10)
+  const cg = w.cg
+  if (!cg) { rec.note = 'game not read yet; the next pass sends it'; return }
+  const t = now()
+  const kind = sc.side === 'home' ? 1 : 2
+  w.lastGoalAt = Date.now()
+  await Promise.all(cg.sides.map(async (side) => {
+    const cf = side.feed
+    if (!cf || cf.status === 2) return
+    const valid = sc.side === 'home' ? sc.home > cf.score_home && sc.away === cf.score_away : sc.away > cf.score_away && sc.home === cf.score_home
+    if (!valid) { rec.note = `on chain already ${cf.score_home}-${cf.score_away}`; return }
+    const period = Math.max(cf.period, 1)
+    const play = await ix('feed', 'play', { oracle: c.oracle.address, feed: side.addrs.feed }, { kind, score_home: sc.home, score_away: sc.away, period, ts: BigInt(Math.max(Number(cf.publish_ts), t)) })
+    const after: FeedNow = { play_seq: cf.play_seq + 1, score_home: sc.home, score_away: sc.away, period, last_play: kind }
+    const due = side.market && side.addrs.result !== 'share' ? (pendingEvents.get(side.addrs.market) ?? []).filter((p) => eventFires(p.c, after) !== 'no') : []
+    const fires = due.filter((p) => eventFires(p.c, after) === 'yes').length
+    rec.triggers += fires
+    const first = due.slice(0, IN_BUNDLE)
+    const trig = await Promise.all(first.map((p) => triggerIx(c, side, p.trader, p.c.id)))
+    const sig = await blast([play, ...trig], c.oracle, trig.length ? [c.keeper] : [])
+    rec.sentMs ??= Date.now() - sc.seenAt
+    let r = await landed(sig)
+    let rest = due.slice(IN_BUNDLE)
+    if (!r.ok && trig.length) {
+      log(`  goal bundle on ${side.addrs.result} refused (${r.err}); the play alone, then each trigger`)
+      r = await landed(await blast([play], c.oracle))
+      rest = due
+    }
+    if (!r.ok) { rec.note = `play on ${side.addrs.result}: ${r.err}`; return }
+    // As a floor, not +1: the regular pass may have sent the same play and counted it already.
+    w.plays.set(side.addrs.result, Math.max(w.plays.get(side.addrs.result) ?? 0, cf.play_seq + 1))
+    rec.onChainMs = Math.min(rec.onChainMs ?? Infinity, r.at - sc.seenAt)
+    if (rest === due) {
+      // Nothing fired with the play: each on its own, all at once.
+      const outs = await Promise.all(rest.map(async (p) => landed(await blast([await triggerIx(c, side, p.trader, p.c.id)], c.keeper))))
+      rec.fired += outs.filter((o, i) => o.ok && eventFires(rest[i]!.c, after) === 'yes').length
+      const last = outs.filter((o) => o.ok).map((o) => o.at)
+      if (last.length) rec.firedMs = Math.max(rec.firedMs ?? 0, Math.max(...last) - sc.seenAt)
+    } else {
+      rec.fired += first.filter((p) => eventFires(p.c, after) === 'yes').length
+      if (first.length) rec.firedMs = Math.max(rec.firedMs ?? 0, r.at - sc.seenAt)
+      const outs = await Promise.all(rest.map(async (p) => landed(await blast([await triggerIx(c, side, p.trader, p.c.id)], c.keeper))))
+      rec.fired += outs.filter((o, i) => o.ok && eventFires(rest[i]!.c, after) === 'yes').length
+      const last = outs.filter((o) => o.ok).map((o) => o.at)
+      if (last.length) rec.firedMs = Math.max(rec.firedMs ?? 0, Math.max(...last) - sc.seenAt)
+    }
+  }))
+  status.goals = goalLog.slice(0, 10)
+  const s = (ms: number | null) => (ms === null ? '-' : `${(ms / 1000).toFixed(2)} s`)
+  log(`GOAL ${w.id} ${rec.score} (${sc.side}) first seen by ${rec.source}: sent in ${s(rec.sentMs)}, on chain in ${s(rec.onChainMs)}, ${rec.fired}/${rec.triggers} triggers filled in ${s(rec.firedMs)}${rec.note ? ` (${rec.note})` : ''}`)
+}
+
+/**
+ * A venue's winner price jumped: something happened that the scoreboards haven't shown yet.
+ * Halt the game's Feeds at once (no new positions against the house's old quotes) and hold
+ * publishing for 20 s, by when the goal, if it was one, has arrived from a scoreboard.
+ */
+async function onJump(c: Ctx, w: Watched, j: Jump) {
+  const t = now()
+  // The move after a goal already handled is expected.
+  if (Date.now() - w.lastGoalAt < 60_000) return
+  const fresh = t >= w.holdUntil
+  w.holdUntil = t + 20
+  log(`price jump ${w.id}: ${j.venue} ${j.pick} ${Math.round(j.from * 100)}¢ to ${Math.round(j.to * 100)}¢${fresh ? ', halting the Feeds for 20 s' : ''}`)
+  const cg = w.cg
+  if (!fresh || !cg) return
+  const ixs = await Promise.all(cg.sides.filter((s) => s.feed && s.feed.status === 0).map((s) =>
+    ix('feed', 'halt', { oracle: c.oracle.address, feed: s.addrs.feed }, { ts: BigInt(Math.max(Number(s.feed!.publish_ts), t)) })))
+  if (ixs.length) await blast(ixs, c.oracle)
 }
 
 /** Keep the keeper, oracle and house in SOL from the admin wallet; say so when the admin runs low. */
@@ -496,11 +654,28 @@ async function topUp(c: Ctx) {
   status.sol = Object.fromEntries(await Promise.all([c.admin, c.oracle, c.keeper, c.house].map(async (k) => [k.address, Number(await rpc.lamports(k.address).catch(() => 0n)) / 1e9])))
 }
 
-function serveStatus() {
+/**
+ * Status on 127.0.0.1 only. With BOT_DRILL=1, POST /drill?game=<id>&side=home|away plays a pretend goal through
+ * the fast path, as if a scoreboard had just shown it, to time the path end to end. It moves
+ * that game's score on chain for good (a Feed's score only goes up): use a game you don't need.
+ */
+function serveStatus(hub: InstanceType<typeof import('../lib/server/live').LiveHub>) {
   const port = Number(process.env.BOT_PORT ?? 3101)
   if (!port) return
-  createServer((_, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(status, null, 2)) })
-    .listen(port, '127.0.0.1', () => log(`status on http://127.0.0.1:${port}`))
+  createServer((req, res) => {
+    res.setHeader('content-type', 'application/json')
+    const u = new URL(req.url ?? '/', 'http://x')
+    // Off unless BOT_DRILL=1: a pretend goal moves a game's score on chain for good.
+    if (req.method === 'POST' && u.pathname === '/drill' && process.env.BOT_DRILL === '1') {
+      const game = u.searchParams.get('game') ?? '', side = u.searchParams.get('side') === 'away' ? 'away' : 'home'
+      const sc = hub.drillGoal(game, side)
+      res.statusCode = sc ? 200 : 404
+      res.end(JSON.stringify(sc ?? { error: 'Not a game the bot is running' }))
+      return
+    }
+    status.sources = Object.fromEntries(hub.goals?.last ?? [])
+    res.end(JSON.stringify(status, null, 2))
+  }).listen(port, '127.0.0.1', () => log(`status on http://127.0.0.1:${port}`))
 }
 
 main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1) })

@@ -80,6 +80,12 @@ export async function fetchGameMarkets(league: LeagueId, suffix: string): Promis
   return pages.flat()
 }
 
+/** Only the winner markets of one game: one request, for the fast goal watch. */
+export async function fetchWinners(league: LeagueId, suffix: string): Promise<KalshiMarket[]> {
+  const res = await get(`/markets?event_ticker=KX${league.toUpperCase()}GAME-${suffix}&limit=100`, z.looseObject({ markets: z.array(marketSchema) }))
+  return res.markets
+}
+
 const kindOf = (ticker: string): MarketKind =>
   /GAME-/.test(ticker) ? 'winner' : /SPREAD-/.test(ticker) ? 'spread' : /TOTAL-/.test(ticker) ? 'total' : 'prop'
 

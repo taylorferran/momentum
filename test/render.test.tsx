@@ -205,7 +205,7 @@ test('the game put forward is one you hold', () => {
 test('the landing page leads with trading the swing, names every product, and leads into the app', () => {
   const out = renderToStaticMarkup(<Landing />)
   const words = text(out)
-  for (const v of ['Trade the momentum', 'A new kind of market', 'Don’t bet on the final score.', 'Outcome markets', 'Momentum markets', 'Call the next five seconds', 'Up or down. Five minutes.', 'Ride the run.', 'Out on the touchdown.', 'Lock in the win.', 'Every price is the middle of World, Polymarket and Kalshi.', 'simulated game', 'Open the app']) assert.ok(words.includes(v), v)
+  for (const v of ['Trade the momentum', 'A new kind of market', 'Don’t bet on the final score.', 'Outcome markets', 'Momentum markets pay you for every swing.', '+82% on a Swing call', 'Call the next five seconds', 'Up or down. Five minutes.', 'Ride the run.', 'Out on the touchdown.', 'Lock in the win.', 'Every price is the middle of World, Polymarket and Kalshi.', 'Open the app']) assert.ok(words.includes(v), v)
   assert.ok(words.indexOf('Up or down. Five minutes.') < words.indexOf('Every price is the middle'), 'Swing comes before the index')
   assert.match(out, /href="\/"/, 'locally the app is this server\'s root')
   assert.doesNotMatch(words, /devnet/i)

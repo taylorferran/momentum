@@ -363,6 +363,9 @@ pub mod perps {
 
     /// Anyone (the keeper does): fire a conditional order whose condition holds. A NextScoreBy
     /// order is cancelled if the other side scored first; anything is cancelled once the Feed is Final.
+    /// An event trigger fires the moment its play lands, while the goal guard still holds the Feed
+    /// (the keeper sends it in the same transaction as the play), so it fills against the book as
+    /// it stood: before the venues reprice. Price triggers (TP/SL) still wait for a Live Feed.
     pub fn trigger_conditional<'info>(ctx: Context<'_, '_, 'info, 'info, Crank<'info>>, id: u32) -> Result<()> {
         let a = &mut *ctx.accounts;
         let market_key = a.market.key();
@@ -398,10 +401,7 @@ pub mod perps {
                 };
                 if hit { Fire::Yes } else { Fire::No }
             }
-            _ => {
-                require!(f.is_live(), PerpsError::Halted);
-                event_fires(&c, f)
-            }
+            _ => event_fires(&c, f),
         };
         match fire {
             Fire::No => return err!(PerpsError::NotTriggered),
@@ -416,7 +416,8 @@ pub mod perps {
         let closing = c.trigger == TRIGGER_TAKE_PROFIT || c.trigger == TRIGGER_STOP_LOSS || (c.reduce_only && c.lots == 0);
         let (buy, lots) = if closing { (pos_lots < 0, pos_lots.unsigned_abs()) } else { (c.buy, c.lots) };
         require!(lots > 0, PerpsError::NotTriggered);
-        require!(!a.feed.is_halted() || c.reduce_only, PerpsError::Halted);
+        let event = !matches!(c.trigger, TRIGGER_TAKE_PROFIT | TRIGGER_STOP_LOSS);
+        require!(!a.feed.is_halted() || c.reduce_only || event, PerpsError::Halted);
         let trader_key = a.trader.key();
         let mut makers = load_makers(ctx.remaining_accounts, &[trader_key])?;
         let mut splines = a.splines.load_mut()?;

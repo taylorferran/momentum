@@ -10,6 +10,7 @@ import { cents } from '@/lib/model/format'
 import { indexPrice, oddsOf, type Result } from '@/lib/model/odds'
 import { LEAGUE_LABEL } from '@/lib/matching/teams'
 import { useLive } from '@/lib/client/live'
+import { shareOf } from '@/lib/sim/feed'
 import { Segmented, TeamBall, TextTabs } from '../kit'
 import { Pnl, Tick, VenueIcon } from '../ui'
 import { Loading } from '../Games'
@@ -66,7 +67,6 @@ function useOdds(g: Game): Partial<Record<Venue, Odds>> {
 /** The results in the order the league reads them: away at home, or home v away with the draw between. */
 const resultsOf = (g: Game): Result[] => (g.league === 'epl' ? ['home', 'draw', 'away'] : ['away', 'home'])
 const resultCode = (g: Game, r: Result) => (r === 'draw' ? 'Draw' : g[r].code.toUpperCase())
-const resultName = (g: Game, r: Result) => (r === 'draw' ? 'Draw' : g[r].short)
 
 const perps = (g: Game) => `/game/${g.id}/perps`
 const swing = (g: Game) => `/game/${g.id}/swing`
@@ -113,92 +113,96 @@ function Hero({ h }: { h: HomeData }) {
 }
 
 /**
- * The market to trade now, as one wide strip: the match, the index for each
- * result, the Swing window with its clock, and Perps. Stacks on a phone.
+ * The momentum line from the slate: each venue's share (the home side's win
+ * chance plus half the draw, its prices scaled to add up to one), then the
+ * middle of them. The same number Swing and Perps trade on, out of 100.
+ */
+function useMomentum(g: Game): { home: number; venues: Venue[] } | null {
+  const odds = useOdds(g)
+  const all = usePriced()
+  return useMemo(() => {
+    const xs = all.flatMap((v) => {
+      const o = odds[v]
+      const s = o && shareOf({ home: o.home ?? undefined, away: o.away ?? undefined, draw: o.draw ?? undefined }, g.league === 'epl')
+      return s === null || s === undefined ? [] : [{ v, s }]
+    })
+    if (!xs.length) return null
+    const sorted = xs.map((x) => x.s).sort((p, q) => p - q), m = sorted.length >> 1
+    return { home: sorted.length % 2 ? sorted[m]! : (sorted[m - 1]! + sorted[m]!) / 2, venues: xs.map((x) => x.v) }
+  }, [odds, all, g.league])
+}
+
+/**
+ * The market to trade now, kept to one idea: who has the momentum (the two
+ * sides of the line, as a tug of war), and one question to act on, who gains
+ * in the next five minutes. Perps sits beside it as the second way in.
  */
 function LiveMarket({ g, h }: { g: Game; h: HomeData }) {
-  const all = usePriced()
-  const odds = useOdds(g)
+  const m = useMomentum(g)
   const left = useWindowLeft()
   const [a, b] = sidesOf(g)
   const scored = g.score && g.status !== 'scheduled'
   const mine = h.held.get(g.id) ?? []
-  const home = indexPrice(odds, 'home', all)
-  const cell = 'flex min-w-0 flex-col p-5 md:p-6'
+  const of = (s: 'home' | 'away') => (m === null ? null : s === 'home' ? m.home : 1 - m.home)
+  const share = of(a)
   return (
     <section aria-label="The market to trade now" className="puff mt-10 overflow-hidden rounded-[28px] md:mt-14">
-      <div className="grid divide-y divide-line lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0">
-        <div className={cell}>
-          <p className="flex items-center gap-1.5 text-[13px] text-muted" suppressHydrationWarning>
+      <Link href={swing(g)} className="block p-5 transition-colors hover:bg-tint/[0.02] md:p-8">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[13px] text-muted">
+          <p className="flex items-center gap-1.5" suppressHydrationWarning>
             {g.status === 'live' && <span className="size-1.5 rounded-full bg-down animate-live" />}
             {g.status === 'live' ? 'Live now' : 'Up next'} · {LEAGUE_LABEL[g.league]} · {status(g)}
           </p>
-          <div className="mt-4 space-y-2.5">
-            {[a, b].map((s) => (
-              <p key={s} className="flex items-center gap-3">
-                <TeamBall team={g[s]} size={38} />
-                <span className="min-w-0 flex-1 truncate text-[18px] font-medium">{g[s].name}</span>
-                {scored && <span className="text-[26px] font-semibold tabular-nums">{g.score![s]}</span>}
-              </p>
-            ))}
-          </div>
-          <Link href={`/game/${g.id}`} className="mt-auto flex items-center gap-1 pt-5 text-[14px] font-medium text-muted hover:text-ink">
-            Every price for this game
+          <p suppressHydrationWarning>
+            {h.replayMode ? 'A Swing window every 20 seconds' : <>This Swing window closes in <span className="font-medium tabular-nums text-ink">{mmss(left)}</span></>}
+          </p>
+        </div>
+
+        <div className="mt-6 flex items-end justify-between gap-4">
+          {([a, b] as const).map((s, i) => {
+            const v = of(s)
+            const ahead = v !== null && v > 0.5
+            return (
+              <div key={s} className={clsx('min-w-0', i && 'text-right')}>
+                <p className={clsx('flex items-center gap-2.5', i && 'flex-row-reverse')}>
+                  <TeamBall team={g[s]} size={34} />
+                  <span className="truncate text-[17px] font-medium md:text-[19px]">{g[s].short}</span>
+                  {scored && <span className="text-[17px] font-semibold tabular-nums text-muted md:text-[19px]">{g.score![s]}</span>}
+                </p>
+                <p className={clsx('mt-3 text-[56px] font-semibold leading-none tracking-[-0.04em] tabular-nums md:text-[76px]', ahead ? 'text-ink' : 'text-second')}>
+                  {v === null ? '-' : <Tick k={Math.round(v * 1000)}>{Math.round(v * 100)}</Tick>}
+                </p>
+              </div>
+            )
+          })}
+        </div>
+
+        <div className="relative mt-5 h-3 overflow-hidden rounded-full bg-faint" aria-hidden>
+          {share !== null && <div className="h-full rounded-r-full bg-accent transition-[width] duration-700" style={{ width: `${share * 100}%` }} />}
+          <span className="absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-page" />
+        </div>
+        <p className="mt-2.5 flex items-center justify-between gap-3 text-[13px] text-muted">
+          <span>Momentum, out of 100</span>
+          {m && <span className="flex items-center gap-1.5">from <span className="flex -space-x-1">{m.venues.map((v) => <VenueIcon key={v} venue={v} size={16} />)}</span></span>}
+        </p>
+      </Link>
+
+      <div className="flex flex-col gap-4 border-t border-line p-5 md:flex-row md:items-center md:justify-between md:px-8 md:py-6">
+        <p className="text-[22px] font-medium leading-tight tracking-tight md:text-[26px]">Who gains in the next five minutes?</p>
+        <div className="grid grid-cols-2 gap-2 md:flex">
+          {([a, b] as const).map((s) => (
+            <Link key={s} href={swing(g)} className={clsx('flex h-14 min-w-0 items-center justify-center gap-1.5 truncate rounded-[14px] px-6 text-[16px] font-semibold md:min-w-[150px]', s === 'home' ? 'pill-yes' : 'pill-no')}>
+              {g[s].short} {s === 'home' ? '▲' : '▼'}
+            </Link>
+          ))}
+          <Link href={perps(g)} className="pill col-span-2 flex h-14 items-center justify-center gap-1.5 rounded-[14px] px-5 text-[15px] font-semibold text-second">
+            Or ride it at 5x
             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden><path d="m9 6 6 6-6 6" /></svg>
           </Link>
         </div>
-
-        <div className={cell}>
-          <p className="text-[13px] text-muted">The index: the middle of the venues</p>
-          <ul className="mt-4 space-y-3.5" aria-label="Index for each result">
-            {resultsOf(g).map((r) => {
-              const ix = indexPrice(odds, r, all)
-              return (
-                <li key={r}>
-                  <div className="flex items-baseline justify-between text-[15px]">
-                    <span className="text-second">{resultName(g, r)}{r !== 'draw' && ' to win'}</span>
-                    <span className="flex items-center gap-2">
-                      {ix && <span className="flex -space-x-1" title={`Median of ${ix.venues.map((v) => VENUE_LABEL[v]).join(', ')}`}>{ix.venues.map((v) => <VenueIcon key={v} venue={v} size={14} />)}</span>}
-                      <span className="text-[22px] font-semibold tabular-nums">{ix ? <Tick k={Math.round(ix.price * 1000)}>{cents(ix.price)}</Tick> : '-'}</span>
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-tint/[0.08]" aria-hidden>
-                    <div className="h-full rounded-full bg-accent transition-[width] duration-700" style={{ width: `${(ix?.price ?? 0) * 100}%` }} />
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-
-        <div className={cell}>
-          <p className="text-[13px] text-muted">Swing · every five minutes</p>
-          <p className="mt-3 text-[22px] font-medium leading-tight tracking-tight">Who gains in the next five minutes?</p>
-          <p className="mt-1.5 text-[14px] leading-snug text-muted">Back the team whose chances you think rise. Right pays $1 a share.</p>
-          <p className="mt-3 text-[28px] font-semibold leading-none tracking-tight tabular-nums" suppressHydrationWarning>
-            {h.replayMode ? '20s windows' : <>{mmss(left)} <span className="text-[14px] font-normal text-muted">left in this window</span></>}
-          </p>
-          <div className="mt-auto grid grid-cols-2 gap-2 pt-5">
-            {[a, b].map((s) => (
-              <Link key={s} href={swing(g)} className={clsx('flex h-12 min-w-0 items-center justify-center truncate rounded-[12px] px-2 text-[15px] font-semibold', s === 'home' ? 'pill-yes' : 'pill-no')}>
-                {g[s].short} {s === 'home' ? '▲' : '▼'}
-              </Link>
-            ))}
-          </div>
-        </div>
-
-        <div className={cell}>
-          <p className="flex items-center justify-between text-[13px] text-muted"><span>Perps · {g.home.short} to win</span><span>up to 5x</span></p>
-          <p className="mt-3 text-[13px] text-muted">Index now</p>
-          <p className="text-[44px] font-semibold leading-none tracking-[-0.03em] tabular-nums">{home ? cents(home.price) : '-'}</p>
-          <div className="mt-auto grid grid-cols-2 gap-2 pt-5">
-            <Link href={perps(g)} className="pill flex h-12 items-center justify-center rounded-[12px] text-[15px] font-semibold text-up">Long</Link>
-            <Link href={perps(g)} className="pill flex h-12 items-center justify-center rounded-[12px] text-[15px] font-semibold text-down">Short</Link>
-          </div>
-        </div>
       </div>
       {mine.length > 0 && (
-        <Link href={perps(g)} className="flex items-center justify-between border-t border-line px-5 py-3.5 text-[14px] text-second hover:bg-tint/[0.03] hover:text-ink md:px-6">
+        <Link href={perps(g)} className="flex items-center justify-between border-t border-line px-5 py-3.5 text-[14px] text-second hover:bg-tint/[0.03] hover:text-ink md:px-8">
           <span>You hold {mine.length} {mine.length === 1 ? 'bet' : 'bets'} here: lock the profit</span>
           <Pnl value={exposure(mine).pnlUsd} className="font-medium" />
         </Link>

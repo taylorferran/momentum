@@ -16,6 +16,8 @@ import { getJson, RateGate } from '../server/http'
 const BASE = 'https://site.api.espn.com/apis/site/v2/sports'
 const PATH: Record<LeagueId, string> = { nfl: 'football/nfl', nba: 'basketball/nba', nhl: 'hockey/nhl', epl: 'soccer/eng.1' }
 const gate = new RateGate(200)
+/** The goal watch's own lane, so a slow game summary never holds up a scoreboard read. */
+const fastGate = new RateGate(100)
 
 const str = z.string().nullish()
 const num = z.union([z.number(), z.string()]).nullish().transform((v) => {
@@ -104,8 +106,8 @@ export function parseScoreboard(league: LeagueId, body: z.infer<typeof scoreboar
 }
 
 /** One New York date, "2026-12-01". */
-export async function fetchScoreboard(league: LeagueId, date: string): Promise<EspnGame[]> {
-  const body = await gate.run(() => getJson(`${BASE}/${PATH[league]}/scoreboard?dates=${date.replace(/-/g, '')}`, scoreboard))
+export async function fetchScoreboard(league: LeagueId, date: string, lane: 'slow' | 'fast' = 'slow'): Promise<EspnGame[]> {
+  const body = await (lane === 'fast' ? fastGate : gate).run(() => getJson(`${BASE}/${PATH[league]}/scoreboard?dates=${date.replace(/-/g, '')}`, scoreboard, lane === 'fast' ? { timeoutMs: 4_000 } : {}))
   return parseScoreboard(league, body)
 }
 

@@ -357,7 +357,8 @@ Order types are those in `book` (§4): limit, post-only, IOC, FOK, market, reduc
 | `ScoreIs(home, away)` | The score has become exactly this |
 
 - An event-triggered order can open, add to, reduce or close a position. Opens and adds are checked against margin when they fire, not when placed.
-- It executes as IOC with the order's own slippage limit, at the first Live Feed price after the play (the goal guard means that's after the venues have repriced).
+- It fires the moment its play lands, while the goal guard still holds the Feed: the bot sends it in the same transaction as the `play` (§8.8), so it executes as IOC, with the order's own slippage limit, against the book as it stood before the goal, before the venues reprice. This is the selling point and it is a cost to the house: a trader holding "if they score, go long" and "if they don't, go short" gets the pre-goal price on every goal. On devnet that's accepted to show the speed; with real money the fill needs a goal premium, or a cap, or matching against other traders. (Changed 2026-12-06; before, it waited for the first Live price after the goal guard.)
+- Plain orders still can't open while the Feed is halted, and TP/SL still wait for a Live Feed.
 - If the Feed is Final before it fires, it's cancelled.
 - The order stores the `play_seq` at placement, so it can never fire on a play that happened before it existed.
 
@@ -513,12 +514,13 @@ None of this needs a program change. Everything below uses instructions the depl
 |---|---|---|
 | Slate | 60 s | Which games get Feeds and markets: NFL and Premier League games starting within 2 hours or live (`LIVE_LEAGUES`). Creates Feeds (`feed.create_feed`) and Perps markets (`perps.add_market`) for new ones |
 | Oracle | 3 s per live game | Reads every venue, publishes the median and TWAP (`feed.publish`), or `halt` when fewer than two venues remain or they disagree by more than 8¢ (§3) |
-| Scoreboard | 2 s per live game | Scores and periods from Jupiter's scores, ESPN as backup. A scoring play sends `feed.play` at once (the goal guard). Full time, once two venues and the scoreboard agree, sends `feed.finalize` |
+| Scoreboard (the goal path, `lib/server/goals.ts`) | 2 s per live game | Four sources race: ESPN's scoreboard (2 s), ESPN's play-by-play (3 s), Jupiter's scores (2 s), and a drill. The first to show a new score wins, with no second source asked (speed over a goal taken back, which can't be undone on chain). The bot then sends, at once and to every RPC endpoint, one transaction per Feed with the `feed.play` and every event trigger it sets off on that market (three in the transaction, the rest straight after). A drill on devnet: the play and the trigger on chain 0.5 s after the goal was seen, the order filled at the house's pre-goal ask 0.9 s after. Full time, once two venues and the scoreboard agree, sends `feed.finalize` |
+| Price jumps | 2 s per live game | Kalshi's winner markets and Polymarket's winner midpoints. A move of 8¢ or more between two reads halts the game's Feeds at once (`feed.halt`) and holds publishing for 20 s, so nobody opens against the house's old quotes before a scoreboard shows what happened |
 | Perps quotes | every Feed update, every fill seen, and at least every 20 s | Recomputes and sends `update_spline` per market (§8.3) |
 | Swing quotes | every Feed update and every fill seen | Cancels and replaces the house's two orders in each open window (§8.4) |
 | Swing windows | 5 s | `create_market` and `create_market_vaults` for every window starting in the next 60 minutes; `record_beat` just after each start; `resolve` (or `resolve_invalid`) just after each end; then `redeem` and `claim` the house's own shares and proceeds |
 | Funding | 60 s per market | `crank_funding` |
-| Triggers | after each `play`, and every Feed update | `trigger_conditional` for every TP/SL whose mark condition holds and every event trigger whose play has happened (read from all `Trader` accounts' conditional orders) |
+| Triggers | with each `play`, and every keeper pass (10 s) | Event triggers go in the same transaction as their `play` (the goal path above), from the event triggers the last keeper pass read, so one placed in the 10 s before a goal fires on the next pass instead. The keeper pass sends `trigger_conditional` for every TP/SL whose mark condition holds (Live Feed only) and every event trigger whose play has happened (halted or not), read from all `Trader` accounts' conditional orders |
 | Risk | every Feed update | For each trader account with a position in the market: `cancel_risky_orders` at tier 2, `liquidate` at tier 3, `backstop` at 4, `adl` at 5. Skipped while the Feed is Halted, as the program requires |
 | Covered flags | 60 s | `mark_covered` on isolated accounts whose funding buffer has moved across the line |
 | Settlement | on Final | `settle_market`, then `settle_position` for every trader in it |

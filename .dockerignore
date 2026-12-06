@@ -1,0 +1,9 @@
+node_modules
+.next
+.git
+.cache
+.env
+.env.*
+!.env.example
+contracts/target
+*.log

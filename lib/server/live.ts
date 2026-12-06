@@ -26,6 +26,7 @@ import * as espn from '../adapters/espn'
 import * as news from '../adapters/news'
 import { fetchHistory } from '../adapters/polymarket'
 import { GameExtras } from './extras'
+import { GoalWatch, SOURCE_LABEL, type GoalTarget, type ScoreSeen } from './goals'
 import { env } from './env'
 
 const overrides = z.record(z.string(), z.string()).parse(overridesJson)
@@ -168,8 +169,12 @@ export class LiveHub {
   private wallets = new Map<string, Wallet>()
   private sources = new Map<string, SourceStatus>()
   private slate: Loop[]
+  /** The fast goal path (goals.ts): on only where asked for (the bot), so the app doesn't double every request. */
+  readonly goals: GoalWatch | null
 
-  constructor() {
+  constructor(opts: { goals?: boolean } = {}) {
+    this.goals = opts.goals ? new GoalWatch(() => this.goalTargets()) : null
+    this.goals?.onScore((s) => this.scored(s))
     this.slate = [
       new Loop(() => this.pollJupGames(), env.jupKey ? 45 * SEC : 120 * SEC),
       new Loop(() => this.pollWorldCatalog(), 30 * SEC),
@@ -294,6 +299,44 @@ export class LiveHub {
       for (const [id, e] of this.espnGames) if (Date.parse(e.startsAt) < now - 2 * WINDOW_BACK_MS) this.espnGames.delete(id)
       this.rebuild()
     })
+  }
+
+  /** Watched games that are live, or start within 15 minutes (for a baseline score). */
+  private goalTargets(): GoalTarget[] {
+    const now = Date.now()
+    const out: GoalTarget[] = []
+    for (const [id, f] of this.focus) {
+      const g = this.games.get(id)
+      if (!g || g.status === 'final') continue
+      if (g.status !== 'live' && Date.parse(g.startsAt) - now > 15 * 60 * SEC) continue
+      const tokens = f.polymarket.flatMap((m) => m.kind === 'winner' && (m.pick === 'home' || m.pick === 'away' || m.pick === 'draw') && f.tokens.get(m.id)
+        ? [{ pick: m.pick, token: f.tokens.get(m.id)! }] : [])
+      out.push({ game: g, espn: this.espnOf(g) ?? null, date: etDate(g.startsAt), tokens })
+    }
+    return out
+  }
+
+  /** A new score from the fast path: on the game's feed at once, so the Feed's plays (and the goal guard) see it now. */
+  private scored(s: ScoreSeen) {
+    const f = this.focus.get(s.gameId)
+    const g = this.games.get(s.gameId)
+    if (!f || !g) return
+    const team = g[s.side].short
+    f.extras.add({
+      id: `fast:${s.home}-${s.away}`, at: new Date(s.seenAt).toISOString(), kind: 'score', source: s.source === 'jupiter' ? 'polymarket' : 'espn',
+      title: s.source === 'drill' ? `Drill: ${team} score` : `${team} score`,
+      detail: `${g.away.short} ${s.away}, ${g.home.short} ${s.home} · first seen by ${SOURCE_LABEL[s.source]}`,
+      score: [s.away, s.home],
+    })
+    this.version++
+  }
+
+  /** A pretend goal for a timing drill: as if a source had just shown it. */
+  drillGoal(gameId: string, side: 'home' | 'away'): ScoreSeen | null {
+    if (!this.goals || !this.focus.has(gameId)) return null
+    const was = this.goals.score(gameId) ?? { home: 0, away: 0 }
+    if (!this.goals.score(gameId)) this.goals.seen(gameId, 0, 0, 'drill')
+    return this.goals.seen(gameId, was.home + (side === 'home' ? 1 : 0), was.away + (side === 'away' ? 1 : 0), 'drill')
   }
 
   private espnOf(g: Game): espn.EspnGame | undefined {
@@ -486,6 +529,7 @@ export class LiveHub {
       f = focus
     }
     f.refs++
+    this.goals?.start()
     this.syncFeeds()
     const held = f
     let released = false
@@ -667,10 +711,14 @@ export class LiveHub {
     const e = g && this.espnOf(g)
     if (!env.showEspn || !g || !e) return
     const on = e.status === 'live' || (Date.now() > Date.parse(e.startsAt) - 10 * 60 * SEC && e.status === 'scheduled')
-    if (Date.now() - f.detailAt < (on ? 8 : e.status === 'final' ? 300 : 120) * SEC) return
+    if (Date.now() - f.detailAt < (on ? (this.goals ? 3 : 8) : e.status === 'final' ? 300 : 120) * SEC) return
     await this.track(this.sources, 'espn', 'Plays, injuries and TV (ESPN)', async () => {
-      f.extras.setDetail(g, await espn.fetchDetail(e), e.records)
+      const d = await espn.fetchDetail(e)
+      f.extras.setDetail(g, d, e.records)
       f.detailAt = Date.now()
+      // The newest scoring play's score, for the goal watch.
+      const last = [...d.plays].reverse().find((p) => p.scoring)
+      if (this.goals && e.status === 'live') this.goals.seen(id, last?.home ?? 0, last?.away ?? 0, 'espn-plays')
     })
   }
 

@@ -136,7 +136,7 @@ test('Perps: Phoenix margin refuses too much, the liquidation price is where hea
   assert.match(live.fills[0]!.what, /Liquidated/)
 })
 
-test('an event trigger fires only on a later play, at the first Live price after it', () => {
+test('an event trigger fires only on a later play, the moment it lands, at the price before it', () => {
   const g = game()
   const l = lines((t) => (t < 1500 ? 0.5 : 0.7))
   const earlier: FeedEvent = { id: 'fg', gameId: g.id, at: new Date(500 * 1000).toISOString(), kind: 'score', source: 'espn', title: 'Bills field goal', score: [3, 10] }
@@ -147,10 +147,8 @@ test('an event trigger fires only on a later play, at the first Live price after
   assert.equal(a.triggers.length, 1, 'a play from before it was placed does not fire it')
   const td: FeedEvent = { id: 'td', gameId: g.id, at: new Date(1500 * 1000).toISOString(), kind: 'score', source: 'espn', title: 'Bills touchdown', score: [3, 17] }
   a = step(a, ctxAt(g, l, 1502, [earlier, td]))
-  assert.equal(a.triggers[0]?.waiting, true, 'armed by the touchdown, waiting out the goal guard')
-  a = step(a, ctxAt(g, l, 1530, [earlier, td]))
-  assert.equal(a.triggers.length, 0)
-  assert.ok(a.cross[0]!.entry > 0.69, 'filled at the price after the venues agreed')
+  assert.equal(a.triggers.length, 0, 'fired by the touchdown at once, while the goal guard holds the Feed')
+  assert.ok(a.cross[0]!.entry < 0.55, 'filled at the price before the venues repriced')
 })
 
 test('settlement at full time closes at $1 or $0', () => {

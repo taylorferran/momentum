@@ -24,7 +24,7 @@ export function Alerts() {
     const fresh = events.filter((e) => !before.ids.has(e.id) && KINDS.has(e.kind) && affects(e, held) && Date.now() - Date.parse(e.at) < 180_000)
     for (const e of fresh.slice(0, 2)) {
       try {
-        const n = new Notification(e.title, { body: [e.clock, e.detail].filter(Boolean).join(', '), tag: e.id, icon: '/momentum-icon.svg' })
+        const n = new Notification(e.title, { body: [e.clock, e.detail].filter(Boolean).join(', '), tag: e.id, icon: '/momentum-app-icon.svg' })
         n.onclick = () => { window.focus(); n.close() }
       } catch { /* phones only allow alerts from an installed app */ }
     }

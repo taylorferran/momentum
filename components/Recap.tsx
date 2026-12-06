@@ -25,10 +25,8 @@ export function drawRecap(ctx: CanvasRenderingContext2D, font: string, game: Gam
   const C = { page: '#0A0A0A', ink: '#F5F5F2', muted: '#8E8E88', up: '#2CD48E', down: '#FF4F64', accent: '#D4FF3A' }
   ctx.fillStyle = C.page
   ctx.fillRect(0, 0, W, H)
-  // The mark: an M drawn as a price line, its second peak higher.
-  ctx.fillStyle = C.accent
-  ctx.beginPath(); ctx.roundRect(64, 62, 40, 40, 10); ctx.fill()
-  ctx.strokeStyle = C.page; ctx.lineWidth = 4.25; ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+  // The mark: an M drawn as a price line, its second peak higher, in volt with no tile.
+  ctx.strokeStyle = C.accent; ctx.lineWidth = 4.25; ctx.lineCap = 'round'; ctx.lineJoin = 'round'
   ctx.beginPath()
   ;[[72.75, 90.75], [78.4, 75.75], [84, 85.1], [89.6, 72], [95.25, 90.75]].forEach(([x, y], i) => (i ? ctx.lineTo(x!, y!) : ctx.moveTo(x!, y!)))
   ctx.stroke()

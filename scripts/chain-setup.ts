@@ -36,7 +36,7 @@ async function topUp(admin: Key, to: Address, sol: bigint) {
 
 async function setup() {
   const admin = await adminKey()
-  const [oracle, keeper, house, relayer] = await Promise.all([roleKey('oracle'), roleKey('keeper'), roleKey('house'), roleKey('relayer')])
+  const [oracle, keeper, house, relayer] = await Promise.all([roleKey('oracle', true), roleKey('keeper', true), roleKey('house', true), roleKey('relayer', true)])
   console.log(`admin ${admin.address}\noracle ${oracle.address}\nkeeper ${keeper.address}\nhouse ${house.address}\nrelayer ${relayer.address}\nkeys in ${KEY_DIR}\n`)
 
   console.log('SOL for fees and rent')

@@ -2,7 +2,7 @@
 // screen, with plays that move it, and the price to beat when the visitor
 // calls the next five seconds. Plain canvas 2D, no libraries.
 //
-// It is a simulation, not a real game, and the hero says so.
+// It is a simulation, not a real game.
 
 export interface Tape {
   /** The win chance now, 0 to 1. */

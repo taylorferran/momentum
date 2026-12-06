@@ -305,7 +305,7 @@ fn no_liquidation_while_halted_then_liquidated_on_first_live_price() {
 }
 
 #[test]
-fn close_if_they_score_fires_after_the_goal_guard() {
+fn on_a_play_fires_at_the_goal_before_the_venues_reprice() {
     let mut env = Env::new();
     let p = setup(&mut env);
     let (mm, mmt) = trader(&mut env, 10_000 * USDC, 0, 0);
@@ -324,22 +324,34 @@ fn close_if_they_score_fires_after_the_goal_guard() {
     env.ok(&[a, b], &[&alice]);
     let fire = |env: &Env, id: u32| with_remaining(ix(perps::ID, crank(env, &p, at), perps::instruction::TriggerConditional { id }), &[mmt]);
 
+    // Bob: "if the home side scores, go long 50" (opens a position).
+    let (bob, bt) = trader(&mut env, 100 * USDC, 0, 0);
+    let open = ConditionalArgs { trigger: Trigger::HomeScores, side: OrderSide::Buy, lots: 5_000, slippage_ppm: 0, reduce_only: false };
+    env.ok(&[ix(perps::ID, trade(&env, &p, &bob, bt), perps::instruction::PlaceConditional { args: open })], &[&bob]);
+    let fire_bob = |env: &Env| with_remaining(ix(perps::ID, crank(env, &p, bt), perps::instruction::TriggerConditional { id: 0 }), &[mmt]);
+
     let early = fire(&env, 0);
     assert!(env.fail(&[early], &[]).contains("NotTriggered"));
-    env.set_time(T0 + 30);
-    env.play(feed::PLAY_HOME_SCORED, 7, 0, 1, T0 + 30);
-    let halted = fire(&env, 0);
-    assert!(env.fail(&[halted], &[]).contains("Halted"));
+    assert!(env.fail(&[fire_bob(&env)], &[]).contains("NotTriggered"));
 
-    // The venues agree at 70c; the order fires at the first Live price.
-    env.set_time(T0 + 45);
-    env.publish(700_000, T0 + 45);
-    quote(&mut env, &p, &mm, mmt, 695, 705, 50_000);
-    let go = fire(&env, 0);
-    env.ok(&[go], &[]);
+    // The goal lands and both fire in the same transaction, while the Feed is halted and before
+    // anyone requotes: against the book as it stood (49c bid, 51c ask).
+    env.set_time(T0 + 30);
+    let play = ix(feed::ID, feed::accounts::Oracle { oracle: env.oracle.pubkey(), config: pda(&[b"config"], &feed::ID), feed: env.feed },
+        feed::instruction::Play { kind: feed::PLAY_HOME_SCORED, score_home: 7, score_away: 0, period: 1, ts: T0 + 30 });
+    let o = env.oracle.insecure_clone();
+    let (go, go_bob) = (fire(&env, 0), fire_bob(&env));
+    env.ok(&[play, go, go_bob], &[&o]);
+    assert!(env.feed_state().status == feed::STATUS_HALTED);
     assert_eq!(pos(&env, &at, &p).lots, 0);
-    // Sold 100 contracts at 69.5c after buying at 51c.
-    assert_eq!(tr(&env, &at).collateral, (100 * USDC + 18_500_000 - 17_850 - 24_325) as i64);
+    // Alice sold her 100 contracts at 49c after buying at 51c.
+    assert_eq!(tr(&env, &at).collateral, (100 * USDC - 2_000_000 - 17_850 - 17_150) as i64);
+    // Bob is long 50 at 51c, the price before the goal.
+    assert_eq!(pos(&env, &bt, &p).lots, 5_000);
+
+    // A plain order still can't open while the goal guard holds.
+    let plain = order(&env, &p, &bob, bt, OrderSide::Buy, 510, 100, OrderType::ImmediateOrCancel, false, &[mmt]);
+    assert!(env.fail(&[plain], &[&bob]).contains("Halted"));
 
     // The other side didn't score next: that order is cancelled, not fired.
     let next = fire(&env, 1);

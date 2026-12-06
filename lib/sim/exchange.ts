@@ -99,7 +99,7 @@ export interface Trigger {
   /** play_seq when placed: only later plays fire it. */
   seq: number
   placed: number
-  /** Fired by a play, waiting for the first Live price after it (the goal guard). */
+  /** Kept for accounts saved before triggers filled at the play; no longer used. */
   waiting: boolean
   via: Via
 }
@@ -582,28 +582,31 @@ export function step(a0: Account, ctx: Ctx): Account {
     if (r.ok) a = note(r.a, fs.now, `${tp ? 'Take profit' : 'Stop loss'} hit on ${feedOf(fs, p.result)?.short}`, tp ? 'up' : 'down')
   }
 
-  // Event triggers: a play past the stored play_seq arms them; they fill on the first Live price after it.
+  // Event triggers fill the moment their play lands, at the price just before it: on chain the
+  // bot sends them in the same transaction as the play, before the venues reprice (§6.6).
   for (const t of a.triggers) {
-    let cur = t
-    if (!cur.waiting) {
-      for (const p of fs.plays.filter((x) => x.seq > cur.seq)) {
-        const r = firesOn(cur, p)
-        if (r === 'cancel') { a = cancelTrigger(a, cur.id); a = note(a, fs.now, `Trigger cancelled: “${p.label}” came first`, 'info'); cur = { ...cur, seq: -1 }; break }
-        if (r === 'fire') { cur = { ...cur, waiting: true }; a = { ...a, triggers: a.triggers.map((x) => (x.id === t.id ? cur : x)) }; break }
-      }
-      if (cur.seq === -1 || !cur.waiting) continue
+    let hit: (typeof fs.plays)[number] | null = null
+    let cancelled = false
+    for (const p of fs.plays.filter((x) => x.seq > t.seq)) {
+      const r = firesOn(t, p)
+      if (r === 'cancel') { a = cancelTrigger(a, t.id); a = note(a, fs.now, `Trigger cancelled: “${p.label}” came first`, 'info'); cancelled = true; break }
+      if (r === 'fire') { hit = p; break }
     }
-    const f = feedOf(fs, t.result)
-    if (!f || f.status !== 'live' || f.price === null) continue
-    const m = f.price
+    if (cancelled || !hit) continue
+    const f0 = feedOf(fs, t.result)
+    const before = f0 ? [...f0.line].reverse().find(([x]) => x < hit!.t)?.[1] ?? f0.price : null
+    if (!f0 || before === null || before === undefined) continue
+    const m = before
+    // The Feed as it stood before the play: Live, at the old price.
+    const at: FeedSet = { ...fs, feeds: fs.feeds.map((x) => (x.result === t.result ? { ...x, status: 'live' as const, price: m } : x)) }
     let r: Out
     if (t.do.kind === 'close') {
       const held = a.cross.find((p) => p.result === t.result)
       if (!held) { a = cancelTrigger(a, t.id); continue }
-      r = placePerp(a, fs, { result: t.result, side: held.size > 0 ? 'sell' : 'buy', size: Math.abs(held.size), type: 'market', reduceOnly: true, limit: held.size > 0 ? m * (1 - t.slippage) : m * (1 + t.slippage), via: 'keeper', what: 'Trigger: close' })
+      r = placePerp(a, at, { result: t.result, side: held.size > 0 ? 'sell' : 'buy', size: Math.abs(held.size), type: 'market', reduceOnly: true, limit: held.size > 0 ? m * (1 - t.slippage) : m * (1 + t.slippage), via: 'keeper', what: 'Trigger: close' })
     } else {
       const buy = t.do.side === 'long'
-      r = placePerp(a, fs, { result: t.result, side: buy ? 'buy' : 'sell', size: t.do.size, type: 'market', limit: buy ? m * (1 + t.slippage) : m * (1 - t.slippage), via: 'keeper', what: `Trigger: ${t.do.side}` })
+      r = placePerp(a, at, { result: t.result, side: buy ? 'buy' : 'sell', size: t.do.size, type: 'market', limit: buy ? m * (1 + t.slippage) : m * (1 - t.slippage), via: 'keeper', what: `Trigger: ${t.do.side}` })
     }
     a = cancelTrigger(r.ok ? r.a : a, t.id)
     a = note(a, fs.now, r.ok ? `Trigger fired: ${r.message.toLowerCase()} at ${c(m)}` : `Trigger couldn’t fill: ${r.message}`, r.ok ? 'up' : 'down')

@@ -12,8 +12,8 @@ import type { Tape } from './tape'
 // visitor to call the next five seconds: the product in one tap. Then the new
 // market set against the outcome markets everyone knows, then Swing and
 // Perps, the two ways to trade it, each a small screen from the app playing a
-// worked example, then the extras, then where the price comes from. The hero's game is simulated
-// and says so; the examples' figures are worked examples.
+// worked example, then the extras, then where the price comes from. The hero's game is simulated;
+// the examples' figures are worked examples.
 
 // ---- Hooks ----------------------------------------------------------------
 
@@ -124,9 +124,6 @@ function Hero() {
   return (
     <section aria-label="Trade the momentum" className="relative flex h-svh min-h-[640px] flex-col pt-20 md:pt-24">
       <div className="@container mx-auto w-full max-w-[1280px] px-5 text-center md:px-8">
-        <p className="mb-3 inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12px] font-bold uppercase tracking-[0.16em] text-second ring-1 ring-tint/15 md:mb-4 md:text-[13px]">
-          <span aria-hidden className="size-1.5 rounded-full bg-accent" />A new kind of market
-        </p>
         <h1 className="whitespace-nowrap font-display text-[length:clamp(32px,11.4cqi,150px)] font-extrabold uppercase leading-[0.86]">
           Trade the <span className="momentum-word">momentum</span>
         </h1>
@@ -137,7 +134,6 @@ function Hero() {
 
       <div className="relative mt-4 min-h-0 flex-1 md:mt-6">
         <canvas ref={canvas} aria-hidden className={clsx('absolute inset-0 size-full transition-opacity duration-700', ready ? 'opacity-100' : 'opacity-0')} />
-        <span className="absolute bottom-2 left-5 rounded-full bg-page/80 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-dim md:left-8">Win chance · simulated game</span>
       </div>
 
       <div className="mx-auto flex w-full max-w-[1280px] flex-col items-center gap-3 px-5 pb-14 pt-4 md:flex-row md:justify-between md:gap-6 md:px-8 md:pb-12">
@@ -167,18 +163,18 @@ function Hero() {
 
         <div className="flex shrink-0 gap-2">
           {still ? (
-            <a href={APP_URL} className="pill-accent flex h-14 items-center rounded-full px-8 text-[17px] font-semibold">Open the app</a>
+            <OpenApp big>Open the app</OpenApp>
           ) : round.at === 'done' ? (
             <>
-              <button onClick={again} className="pill flex h-14 items-center rounded-full px-7 text-[17px] font-semibold">Again</button>
-              <a href={APP_URL} className="pill-accent flex h-14 items-center rounded-full px-7 text-[17px] font-semibold">Trade it for real</a>
+              <button onClick={again} className="pill flex h-14 items-center rounded-[14px] px-6 text-[17px] font-semibold">Again</button>
+              <OpenApp big>Trade it for real</OpenApp>
             </>
           ) : (
             (['up', 'down'] as const).map((side) => {
               const picked = round.at === 'live' && round.side === side
               return (
                 <button key={side} onClick={() => call(side)} disabled={round.at === 'live' || !ready}
-                  className={clsx('flex h-14 min-w-[136px] items-center justify-center gap-2 rounded-full px-7 text-[18px] font-bold tabular-nums transition-opacity',
+                  className={clsx('flex h-14 min-w-[136px] items-center justify-center gap-2 rounded-[14px] px-7 text-[18px] font-bold tabular-nums transition-opacity',
                     side === 'up' ? 'pill-yes' : 'pill-no', round.at === 'live' && !picked && 'opacity-30', picked && 'ring-2 ring-ink')}>
                   {side === 'up' ? '▲ Up' : '▼ Down'}{picked && <span className="opacity-70">· {left}</span>}
                 </button>
@@ -189,6 +185,23 @@ function Hero() {
       </div>
       <ScrollCue />
     </section>
+  )
+}
+
+/**
+ * The way into the app: a dark key with a hairline edge, the label, and a
+ * volt tile with an arrow that nudges out on hover.
+ */
+function OpenApp({ big = false, className, children }: { big?: boolean; className?: string; children: ReactNode }) {
+  return (
+    <a href={APP_URL}
+      className={clsx('group flex shrink-0 items-center font-semibold text-ink ring-1 ring-tint/15 transition-colors hover:bg-tint/[0.1] hover:ring-tint/25',
+        big ? 'h-14 gap-4 rounded-[14px] bg-tint/[0.06] pl-6 pr-2 text-[17px]' : 'h-10 gap-3 rounded-[11px] bg-tint/[0.06] pl-4 pr-1.5 text-[14px]', className)}>
+      {children}
+      <span aria-hidden className={clsx('grid place-items-center bg-accent text-on-accent', big ? 'size-10 rounded-[10px]' : 'size-7 rounded-[7px]')}>
+        <svg viewBox="0 0 24 24" className={clsx('transition-transform duration-200 group-hover:-translate-y-px group-hover:translate-x-px', big ? 'size-5' : 'size-4')} fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>
+      </span>
+    </a>
   )
 }
 
@@ -214,32 +227,6 @@ function ScrollCue() {
 
 /** A layer of a screen lifted toward the viewer, for depth. */
 const lift = (z: number) => ({ transform: `translateZ(${z}px)` })
-
-/** A screen from the app, tilted in 3D: it leans one way at rest and turns toward the pointer. */
-function Tilt({ lean, children }: { lean: 1 | -1; children: ReactNode }) {
-  const outer = useRef<HTMLDivElement>(null)
-  const inner = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const o = outer.current, i = inner.current
-    if (!o || !i || reducedMotion() || matchMedia('(pointer: coarse)').matches) return
-    const move = (e: PointerEvent) => {
-      const r = o.getBoundingClientRect()
-      const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5
-      i.style.transform = `rotateY(${(x * 18).toFixed(2)}deg) rotateX(${(-y * 14).toFixed(2)}deg)`
-    }
-    const leave = () => { i.style.transform = '' }
-    o.addEventListener('pointermove', move)
-    o.addEventListener('pointerleave', leave)
-    return () => { o.removeEventListener('pointermove', move); o.removeEventListener('pointerleave', leave) }
-  }, [])
-  return (
-    <div ref={outer} className="w-full max-w-[440px] [perspective:1400px]">
-      <div ref={inner} style={{ transform: `rotateY(${lean * 9}deg) rotateX(5deg)` }} className="transition-transform duration-300 ease-out [transform-style:preserve-3d]">
-        {children}
-      </div>
-    </div>
-  )
-}
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -276,7 +263,8 @@ const at = (pts: readonly number[], p: number) => {
 }
 
 const SWING_PTS = [62.0, 61.6, 62.3, 61.1, 61.8, 63.0, 62.6, 64.1, 63.7, 65.0, 65.4] as const
-const SWING_MS = [250, 1500, 2600] as const
+// Played 30% slower than the others, so the line and the payout can be followed.
+const SWING_MS = [325, 1950, 3380] as const
 function SwingDemo({ active }: { active: boolean }) {
   const { step, p } = usePlay(SWING_MS, active)
   const prog = step === 0 ? 0 : step === 1 ? p : 1
@@ -300,7 +288,7 @@ function SwingDemo({ active }: { active: boolean }) {
 }
 
 const PERPS_PTS = [62, 61.4, 62.8, 63.5, 63.0, 64.6, 66.2, 65.5, 67.4, 68.9, 70] as const
-const PERPS_MS = [250, 1500, 2600] as const
+const PERPS_MS = [325, 1950, 3380] as const
 const CONTRACTS = 500 / 0.62
 function PerpsDemo({ active }: { active: boolean }) {
   const { step, p } = usePlay(PERPS_MS, active)
@@ -419,10 +407,18 @@ function Result({ show, z, children }: { show: boolean; z: number; children: Rea
 const V = ({ children }: { children: ReactNode }) => <span className="text-accent">{children}</span>
 
 /** What a momentum market is, set against the outcome markets everyone knows. */
+/**
+ * Why momentum, when outcome markets can already be sold mid-game: a small
+ * swing pays far more (the worked examples: 40 to 45 is +12.5% held, a Swing
+ * call bought at 55¢ pays $1, +82%, and 5x on Perps is +62.5%), there is a
+ * fresh market every five minutes, it settles as it goes, and a blowout still
+ * trades.
+ */
 const VERSUS = [
-  ['You trade', 'Who wins', 'Every swing in between'],
-  ['You get paid', 'At the final whistle', 'Every five minutes, or when you close'],
-  ['A touchdown', 'Moves your price', 'Is the trade'],
+  ['A swing from 40 to 45', '+12% on your stake', '+82% on a Swing call, +62% at 5x'],
+  ['Markets in a game', 'One: who wins', 'A new one every five minutes'],
+  ['Settles', 'At the final whistle', 'Every five minutes, or when you close'],
+  ['A blowout', 'Nothing left to win', 'Still a fresh call every five minutes'],
   ['Leverage', 'None', 'Up to 5x'],
 ] as const
 
@@ -430,8 +426,9 @@ function Versus() {
   return (
     <section aria-label="A new kind of market" className="reveal @container py-10 md:py-16">
       <h2 className="font-display text-[length:clamp(48px,11cqi,132px)] font-extrabold uppercase leading-[0.86]">A new kind of <V>market.</V></h2>
-      <p className="mt-5 max-w-2xl text-[18px] leading-relaxed text-second md:text-[20px]">
-        Prediction markets ask who wins, then make you wait for the whistle. Momentum markets trade the game while it happens.
+      {/* One line from small tablets up: 37.86em wide in Archivo 400, so 2.5cqi fits. Phones wrap it. */}
+      <p className="mt-5 text-[18px] leading-snug text-second sm:whitespace-nowrap sm:text-[length:clamp(15px,2.5cqi,26px)]">
+        Prediction markets pay you for who wins. <span className="text-ink">Momentum markets pay you for every swing.</span>
       </p>
       <div className="flat mt-8 overflow-hidden rounded-[24px] md:mt-10">
         <div className="grid grid-cols-2 border-b border-line md:grid-cols-[0.8fr_1fr_1fr]">
@@ -439,7 +436,7 @@ function Versus() {
           <p className="px-5 py-4 text-[13px] font-bold uppercase tracking-[0.14em] text-muted md:px-7 md:py-5">Outcome markets</p>
           <p className="flex items-center gap-2 border-l border-line px-5 py-4 text-[13px] font-bold uppercase tracking-[0.14em] text-accent md:px-7 md:py-5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/momentum-icon.svg" alt="" width={18} height={18} className="rounded-[5px]" />Momentum markets
+            <img src="/momentum-icon.svg" alt="" width={18} height={18} />Momentum markets
           </p>
         </div>
         {VERSUS.map(([label, outcome, momentum], i) => (
@@ -450,6 +447,7 @@ function Versus() {
           </div>
         ))}
       </div>
+      <p className="mt-3 text-[13px] text-muted">Worked examples, before fees: a Swing call bought at 55¢, a Perps long at 5x.</p>
     </section>
   )
 }
@@ -467,12 +465,11 @@ function Feature({ kicker, title, sub, Demo, flip }: { kicker: string; title: Re
   return (
     <section ref={ref} aria-label={kicker} className="grid items-center gap-8 py-10 md:grid-cols-2 md:gap-14 md:py-14">
       <div className={clsx('reveal @container', flip && 'md:order-2')}>
-        <span className="inline-flex rounded-full bg-accent px-3 py-1 text-[12px] font-bold uppercase tracking-[0.14em] text-on-accent">{kicker}</span>
-        <h2 className="mt-5 font-display text-[length:clamp(56px,17cqi,140px)] font-extrabold uppercase leading-[0.84]">{title}</h2>
+        <h2 className="font-display text-[length:clamp(56px,17cqi,140px)] font-extrabold uppercase leading-[0.84]">{title}</h2>
         <p className="mt-6 max-w-md text-[18px] leading-relaxed text-second md:text-[20px]">{sub}</p>
       </div>
       <div className={clsx('flex justify-center', flip && 'md:order-1')}>
-        <Tilt lean={flip ? 1 : -1}><Demo active={active} /></Tilt>
+        <div className="w-full max-w-[440px]"><Demo active={active} /></div>
       </div>
     </section>
   )
@@ -481,6 +478,15 @@ function Feature({ kicker, title, sub, Demo, flip }: { kicker: string; title: Re
 export function Landing() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [ready, setReady] = useState(false)
+  // The header is clear at the top, so the headline's glow runs under it
+  // instead of stopping at its edge; it takes a background once the page moves.
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 8)
+    on()
+    window.addEventListener('scroll', on, { passive: true })
+    return () => window.removeEventListener('scroll', on)
+  }, [])
 
   // Always open at the top: a reload shouldn't drop you mid-way down.
   useEffect(() => {
@@ -505,10 +511,10 @@ export function Landing() {
 
   return (
     <div className="overflow-x-clip">
-      <header className="fixed inset-x-0 top-0 z-30 border-b border-line/60 bg-page/80 backdrop-blur-xl">
+      <header className={clsx('fixed inset-x-0 top-0 z-30 transition-[background-color,backdrop-filter] duration-300', scrolled ? 'bg-page/80 backdrop-blur-xl' : 'bg-transparent')}>
         <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between px-5 md:px-8">
           <a href="#top" aria-label="Momentum Markets, back to the top"><Wordmark /></a>
-          <a href={APP_URL} className="pill-accent flex h-10 items-center rounded-full px-5 text-[14px] font-semibold">Open app</a>
+          <OpenApp>Open app</OpenApp>
         </div>
       </header>
 
@@ -541,7 +547,7 @@ export function Landing() {
                   <li key={t} className="rounded-full bg-tint/[0.05] px-3 py-1.5 ring-1 ring-tint/10">{t}</li>
                 ))}
               </ul>
-              <a href={APP_URL} className="pill-accent mt-8 flex h-14 w-fit items-center rounded-full px-9 text-[17px] font-semibold">Open the app</a>
+              <OpenApp big className="mt-8 w-fit">Open the app</OpenApp>
             </div>
             <canvas ref={canvas} aria-hidden className={clsx('order-1 h-[260px] w-full transition-opacity duration-1000 md:order-2 md:h-[520px]', ready ? 'opacity-100' : 'opacity-0')} />
           </section>

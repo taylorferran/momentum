@@ -3,12 +3,12 @@
 //
 //   pnpm kora            (kora-cli 2.0.5: cargo install kora-cli --version 2.0.5)
 //
-// The key is the "relayer" key in ~/.config/gameday (made and funded by pnpm chain:setup),
-// handed to Kora through KORA_PRIVATE_KEY. Port KORA_PORT (default 3102); the app reaches it
+// The key is the "relayer" key (GAMEDAY_KEY_RELAYER, or ~/.config/gameday/relayer.json, made and
+// funded by pnpm chain:setup), handed to Kora through KORA_PRIVATE_KEY. KORA_API_KEY, if set, is
+// the key every request must carry (Kora reads it itself). Port KORA_PORT (default 3102); the app reaches it
 // through /api/relay (KORA_URL), never from the browser.
 
 import { spawn } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getBase58Decoder } from '@solana/kit'
 import { roleKey } from '../bot/keys'
@@ -16,8 +16,9 @@ import { DEVNET_RPC, endpoints } from '../lib/chain/send'
 
 async function main() {
   const key = await roleKey('relayer')
-  const secret = getBase58Decoder().decode(Uint8Array.from(JSON.parse(readFileSync(key.path, 'utf8')) as number[]))
-  const port = process.env.KORA_PORT ?? '3102'
+  const secret = getBase58Decoder().decode(key.bytes)
+  // PORT is the host's (Railway sets it); KORA_PORT locally.
+  const port = process.env.KORA_PORT ?? process.env.PORT ?? '3102'
   // Kora simulates and sends through one RPC; the bot's comma list doesn't apply here.
   const rpcUrl = process.env.KORA_RPC_URL ?? endpoints(process.env.DEVNET_RPC_URL, [DEVNET_RPC])[0]!
   const dir = join(process.cwd(), 'kora')

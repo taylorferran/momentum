@@ -177,7 +177,7 @@ function Ticket({ feed }: { feed: Feed }) {
       )}
       {when === 'now'
         ? size > 0 && <Scenario feed={feed} delta={buy ? size : -size} entry={fill} />
-        : <p className="mt-4 text-[13px] leading-snug text-muted">Waits for {who(when)} to score, then goes in at the first price after the play, once the venues agree on it. Only scores from now on count. Cancel it any time under Your trades.</p>}
+        : <p className="mt-4 text-[13px] leading-snug text-muted">Goes in the moment {who(when)} score, at the price before the goal, before the odds move. Only scores from now on count. Cancel it any time under Your trades.</p>}
 
       {closed && <p role="status" className="mt-4 text-[14px] leading-snug text-warn">{settled ? 'This market has settled.' : feed.reason ?? 'Trading is paused.'}</p>}
       {error && <p role="alert" className="mt-3 text-[14px] text-down">{error}</p>}
@@ -236,7 +236,7 @@ function YourTrades() {
             <li key={t.id} className="flex items-center justify-between gap-4 py-3">
               <div className="min-w-0">
                 <p className="text-[15px]">{triggerText(t, names, label(x, t.result))}</p>
-                <p className={clsx('text-[13px]', t.waiting ? 'text-warn' : 'text-muted')}>{t.waiting ? 'Fired: waiting for the venues to agree on a price' : 'Waiting for the play'}</p>
+                <p className={clsx('text-[13px]', t.waiting ? 'text-warn' : 'text-muted')}>{t.waiting ? 'Firing' : 'Waiting for the play'}</p>
               </div>
               <button type="button" onClick={() => void x.act(`cancel ${t.id}`, 0, { kind: 'cancelTrigger', id: t.id })} className={textAction}>Cancel</button>
             </li>
@@ -522,7 +522,7 @@ function OrderForm({ feed, price, setPrice }: { feed: Feed; price: number | null
           <p className="text-[12px] text-muted">Then</p>
           <Choice label="Then" size="sm" value={act} onChange={setAct}
             options={[['open', <span key="o" className="capitalize">{side} {feed.short}</span>], ['close', `Close my ${feed.short}`]]} />
-          <p className="text-[12px] leading-snug text-muted">Fills at the first Live price after the play (the goal guard waits for the venues to agree), within 5%. Only plays after you place it count.</p>
+          <p className="text-[12px] leading-snug text-muted">Fills the moment the play lands, sent with the goal itself, at the book as it stood before the venues reprice (within 5%). Only plays after you place it count.</p>
         </div>
       )}
 

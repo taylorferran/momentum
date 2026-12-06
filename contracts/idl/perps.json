@@ -1691,7 +1691,10 @@
       "name": "trigger_conditional",
       "docs": [
         "Anyone (the keeper does): fire a conditional order whose condition holds. A NextScoreBy",
-        "order is cancelled if the other side scored first; anything is cancelled once the Feed is Final."
+        "order is cancelled if the other side scored first; anything is cancelled once the Feed is Final.",
+        "An event trigger fires the moment its play lands, while the goal guard still holds the Feed",
+        "(the keeper sends it in the same transaction as the play), so it fills against the book as",
+        "it stood: before the venues reprice. Price triggers (TP/SL) still wait for a Live Feed."
       ],
       "discriminator": [
         123,

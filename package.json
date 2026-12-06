@@ -10,16 +10,17 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts test/*.test.tsx",
     "fixture": "tsx scripts/build-fixture.ts",
-    "check:live": "tsx scripts/check-live.ts",
-    "record": "tsx scripts/record.ts",
+    "check:live": "tsx --env-file-if-exists=.env scripts/check-live.ts",
+    "record": "tsx --env-file-if-exists=.env scripts/record.ts",
     "replay:real": "tsx scripts/build-real-replay.ts",
-    "chain:setup": "tsx scripts/chain-setup.ts",
-    "chain:mint": "tsx scripts/chain-setup.ts mint",
-    "bot": "tsx bot/index.ts",
-    "chain:smoke": "tsx scripts/chain-smoke.ts",
-    "chain:check": "tsx scripts/chain-check.ts",
-    "kora": "tsx scripts/kora.ts",
-    "kora:smoke": "tsx scripts/kora-smoke.ts"
+    "chain:setup": "tsx --env-file-if-exists=.env scripts/chain-setup.ts",
+    "chain:mint": "tsx --env-file-if-exists=.env scripts/chain-setup.ts mint",
+    "bot": "tsx --env-file-if-exists=.env bot/index.ts",
+    "chain:smoke": "tsx --env-file-if-exists=.env scripts/chain-smoke.ts",
+    "chain:check": "tsx --env-file-if-exists=.env scripts/chain-check.ts",
+    "kora": "tsx --env-file-if-exists=.env scripts/kora.ts",
+    "kora:smoke": "tsx --env-file-if-exists=.env scripts/kora-smoke.ts",
+    "goal:drill": "tsx --env-file-if-exists=.env scripts/goal-drill.ts"
   },
   "engines": {
     "node": ">=22"

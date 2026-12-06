@@ -93,6 +93,26 @@ export class Rpc {
 
   async slot(): Promise<number> { return this.call<number>('getSlot', [{ commitment: 'confirmed' }]) }
 
+  /**
+   * Send a signed transaction to every endpoint at once, outside the pacing: for the
+   * goal path, where a second matters more than a rate limit. Resolves when the first
+   * endpoint takes it.
+   */
+  async broadcast(wire: string): Promise<void> {
+    await Promise.any(this.eps.map(async (ep) => {
+      const res = await fetch(ep.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++this.id, method: 'sendTransaction', params: [wire, { encoding: 'base64', skipPreflight: true, maxRetries: 5 }] }) })
+      const j = (await res.json()) as { error?: { message: string } }
+      if (!res.ok || j.error) throw new Error(j.error?.message ?? `HTTP ${res.status}`)
+    })).catch((e: AggregateError) => { throw new Error(`Devnet RPC sendTransaction: ${(e.errors?.[0] as Error)?.message ?? e.message}`) })
+  }
+
+  /** A signature's state as soon as the cluster has it ('processed' counts), or null while unseen. */
+  async seen(signature: string): Promise<{ err: unknown; status: string | null } | null> {
+    const r = await this.call<{ value: ({ err: unknown; confirmationStatus?: string } | null)[] }>('getSignatureStatuses', [[signature]])
+    const v = r.value[0]
+    return v ? { err: v.err, status: v.confirmationStatus ?? null } : null
+  }
+
   private bh: { at: number; value: { blockhash: string; lastValidBlockHeight: number } } | null = null
   /** A recent blockhash, reused for 20 s (one is good for about a minute). */
   async blockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number }> {
@@ -159,6 +179,8 @@ export interface SendOpts {
   skipSimulation?: boolean
   /** Return without waiting for confirmation. */
   noWait?: boolean
+  /** Send to every endpoint at once (Rpc.broadcast). */
+  broadcast?: boolean
   /**
    * Someone else pays the fee (a Kora node): the message's fee payer is `relay.payer`, `payer`
    * and `also` only sign as authorities, and the relay adds its signature and sends it.
@@ -200,7 +222,8 @@ export async function send(rpc: Rpc, ixs: Instruction[], payer: Signer, o: SendO
     signature = await o.relay.submit(getBase64EncodedWireTransaction(tx))
   } else {
     signature = getBase58Decoder().decode(Object.values(tx.signatures)[0] as Uint8Array)
-    await rpc.call<string>('sendTransaction', [getBase64EncodedWireTransaction(tx), { encoding: 'base64', skipPreflight: true, maxRetries: 3 }])
+    if (o.broadcast) await rpc.broadcast(getBase64EncodedWireTransaction(tx))
+    else await rpc.call<string>('sendTransaction', [getBase64EncodedWireTransaction(tx), { encoding: 'base64', skipPreflight: true, maxRetries: 3 }])
   }
   if (!o.noWait) await confirm(rpc, signature)
   return signature
