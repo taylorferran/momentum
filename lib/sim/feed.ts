@@ -3,11 +3,18 @@
 // a TWAP, the goal guard, and the plays that event triggers watch. It is a pure
 // function of the game's markets, price lines, plays and the time, so a replay
 // seek gives the same Feed every time. Client-safe.
+//
+// Beside the results sits the share: one number for the whole game, the home
+// side's win chance plus half the draw, from 0 to 100. Each venue's own share is
+// worked out from its prices scaled to add up to one, and the Feed is the median
+// of those. It settles at 1 on a home win, 0.5 on a draw and 0 on an away win.
+// Swing trades it; Perps trade the results.
 
 import type { FeedEvent, Game, Market, Venue } from '../model/types'
 import { valueAt, type Point } from '../model/series'
 
-export type Result = 'home' | 'away' | 'draw'
+/** A result of the game, or `share`: the one number for the whole game (above). */
+export type Result = 'home' | 'away' | 'draw' | 'share'
 export type FeedStatus = 'live' | 'halted' | 'final'
 
 export interface Play {
@@ -21,23 +28,28 @@ export interface Play {
 
 export interface Feed {
   result: Result
-  /** "Bills to win", "Draw" */
+  /** "Bills to win", "Draw", and for the share "Chelsea v Liverpool" */
   label: string
   short: string
+  /** The share only: the teams its Up (home) and Down (away) back, for saying who gained. */
+  teams?: { home: string; away: string }
   price: number | null
   twap: number | null
   spread: number | null
   venues: { venue: Venue; price: number }[]
   status: FeedStatus
   reason: string | null
-  /** 0 or 1 once the game is over. */
-  final: 0 | 1 | null
+  /** Once the game is over: 0 or 1 for a result; 0, 0.5 or 1 for the share. */
+  final: 0 | 0.5 | 1 | null
   /** The median over time, newest last. */
   line: Point[]
 }
 
 export interface FeedSet {
+  /** One per result (Perps). */
   feeds: Feed[]
+  /** The game's one number (Swing). */
+  share: Feed
   plays: Play[]
   /** play_seq now: event triggers store it when placed and fire on later plays only. */
   playSeq: number
@@ -56,11 +68,26 @@ export const TIMING = {
   replay: { twapS: 4, windowS: 20, guardS: 3, maxAgeS: 600, lineS: 600 },
 } as const
 
+/** The results Perps trade (the share is apart: see `feeds`). */
 export const results = (g: Game): Result[] => (g.league === 'epl' ? ['home', 'draw', 'away'] : ['home', 'away'])
 
 export function resultLabel(g: Game, r: Result): { label: string; short: string } {
   if (r === 'draw') return { label: 'Draw', short: 'Draw' }
+  if (r === 'share') return { label: g.league === 'epl' ? `${g.home.short} v ${g.away.short}` : `${g.away.short} at ${g.home.short}`, short: g.home.code.toUpperCase() }
   return { label: `${g[r].short} to win`, short: g[r].code.toUpperCase() }
+}
+
+/**
+ * One venue's share: the home side's win chance plus half the draw, with its prices
+ * scaled to add up to one (a venue's prices add up to a little over 100¢). Null
+ * unless the venue prices every result.
+ */
+export function shareOf(p: { home?: number; away?: number; draw?: number }, soccer: boolean): number | null {
+  const { home, away, draw } = p
+  if (home === undefined || away === undefined || (soccer && draw === undefined)) return null
+  const d = soccer ? draw! : 0
+  const sum = home + away + d
+  return sum > 0 ? (home + d / 2) / sum : null
 }
 
 const median = (xs: number[]): number | null => {
@@ -79,6 +106,28 @@ function sources(markets: Market[], series: ReadonlyMap<string, Point[]>, r: Res
     if (m) out.push({ venue: v, pts: series.get(m.id), now: m.status === 'open' ? m.yesPrice : null })
   }
   return out
+}
+
+type Reader = (t: number) => { venue: Venue; price: number }[]
+
+/** Each venue's price for `r` at any time: for a result its own price, for the share its share. */
+function reader(g: Game, markets: Market[], series: ReadonlyMap<string, Point[]>, venues: readonly Venue[], r: Result, now: number, maxAge: number): Reader {
+  if (r !== 'share') {
+    const src = sources(markets, series, r, venues)
+    return (t) => readAt(src, t, now, maxAge)
+  }
+  const soccer = g.league === 'epl'
+  const parts = results(g).map((x) => ({ r: x as 'home' | 'away' | 'draw', src: sources(markets, series, x, venues) }))
+  return (t) => {
+    const by = new Map<Venue, { home?: number; away?: number; draw?: number }>()
+    for (const part of parts) for (const v of readAt(part.src, t, now, maxAge)) by.set(v.venue, { ...by.get(v.venue), [part.r]: v.price })
+    const out: { venue: Venue; price: number }[] = []
+    for (const [venue, p] of by) {
+      const price = shareOf(p, soccer)
+      if (price !== null && price > 0 && price < 1) out.push({ venue, price })
+    }
+    return out
+  }
 }
 
 /** Each venue's price at time t: the line where there is one, else the quote, if t is now. */
@@ -122,9 +171,8 @@ export function feeds(g: Game, markets: Market[], series: ReadonlyMap<string, Po
   const goals = plays.filter((p) => p.kind !== 'period')
   const homeWon = g.status === 'final' && g.score ? (g.score.home > g.score.away ? 'home' : g.score.home < g.score.away ? 'away' : 'draw') : null
 
-  const out = results(g).map((r): Feed => {
-    const src = sources(markets, series, r, venues)
-    const at = (t: number) => readAt(src, t, now, T.maxAgeS)
+  const build = (r: Result): Feed => {
+    const at = reader(g, markets, series, venues, r, now, T.maxAgeS)
     const priceAt = (t: number) => median(at(t).map((x) => x.price))
     const twapAt = (t: number) => {
       const xs: number[] = []
@@ -144,7 +192,7 @@ export function feeds(g: Game, markets: Market[], series: ReadonlyMap<string, Po
 
     let status: FeedStatus = 'live', reason: string | null = null
     if (homeWon) { status = 'final'; reason = 'Full time' }
-    else if (!venuesNow.length) { status = 'halted'; reason = 'No venue is quoting this result' }
+    else if (!venuesNow.length) { status = 'halted'; reason = r === 'share' ? 'No venue is quoting every result' : 'No venue is quoting this result' }
     else {
       const goal = goals.at(-1)
       if (goal && now - goal.t < 300) {
@@ -159,21 +207,20 @@ export function feeds(g: Game, markets: Market[], series: ReadonlyMap<string, Po
       }
       if (status === 'live' && spread !== null && spread > AGREE) { status = 'halted'; reason = `The venues are ${Math.round(spread * 100)}¢ apart` }
     }
-    return {
-      result: r, ...resultLabel(g, r), price, twap: twapAt(now), spread, venues: venuesNow, status, reason,
-      final: homeWon ? (homeWon === r ? 1 : 0) : null, line,
-    }
-  })
-  return { feeds: out, plays, playSeq: plays.length, now, twapS: T.twapS, windowS: T.windowS }
+    const final = !homeWon ? null : r === 'share' ? (homeWon === 'home' ? 1 : homeWon === 'draw' ? 0.5 : 0) : homeWon === r ? 1 : 0
+    const teams = r === 'share' ? { home: g.home.short, away: g.away.short } : undefined
+    return { result: r, ...resultLabel(g, r), ...(teams ? { teams } : {}), price, twap: twapAt(now), spread, venues: venuesNow, status, reason, final, line }
+  }
+  return { feeds: results(g).map(build), share: build('share'), plays, playSeq: plays.length, now, twapS: T.twapS, windowS: T.windowS }
 }
 
 /** The Feed's TWAP for one result at any time, for a Swing window's price to beat and final price. */
 export function twapAt(g: Game, markets: Market[], series: ReadonlyMap<string, Point[]>, venues: readonly Venue[], r: Result, t: number, now: number, replay: boolean): number | null {
   const T = replay ? TIMING.replay : TIMING.live
-  const src = sources(markets, series, r, venues)
+  const at = reader(g, markets, series, venues, r, now, T.maxAgeS)
   const xs: number[] = []
   for (let s = t - T.twapS; s <= t; s += Math.max(1, T.twapS / 30)) {
-    const p = median(readAt(src, s, now, T.maxAgeS).map((x) => x.price))
+    const p = median(at(s).map((x) => x.price))
     if (p !== null) xs.push(p)
   }
   return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null

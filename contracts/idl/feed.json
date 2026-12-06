@@ -77,7 +77,7 @@
     {
       "name": "finalize",
       "docs": [
-        "The game is over: 0 or 100%. Can't be undone."
+        "The game is over: 0 or 100%, or for the share also 50% (a draw). Can't be undone."
       ],
       "discriminator": [
         171,

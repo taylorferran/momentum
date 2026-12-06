@@ -13,6 +13,19 @@ import type { Feed, FeedSet, Play, Result } from './feed'
 // --- Parameters (docs/contracts.md §5, §6) -------------------------------------
 
 export const SWING_FEE = 0.05
+/** A window ending within this of its price to beat is a tie and pays 50¢ a share either side (swing's TIE_PPM). */
+export const SWING_TIE = 0.0005
+
+/** How a price window ends: Up above the price to beat, Down below, a tie (paid as void, 50¢ each) within SWING_TIE. */
+export function swingCall(beat: number | null, fin: number | null): 'up' | 'down' | 'tie' | 'void' {
+  if (beat === null || fin === null) return 'void'
+  // In ppm, as the program compares them, so 0.5005 - 0.5 isn't a float hair under the band.
+  const d = Math.round(fin * 1e6) - Math.round(beat * 1e6)
+  return Math.abs(d) < SWING_TIE * 1e6 ? 'tie' : d > 0 ? 'up' : 'down'
+}
+
+/** A decided window that was a tie rather than void for want of a price. */
+export const isTie = (h: Pick<Hold, 'outcome' | 'beat' | 'final'>) => h.outcome === 'void' && swingCall(h.beat, h.final) === 'tie'
 export const TAKER = 0.00035
 export const MAKER = 0.00005
 export const LIQ_FEE = 0.01
@@ -148,7 +161,7 @@ export interface Ctx {
   twap(r: Result, t: number): number | null
 }
 
-export const feedOf = (fs: FeedSet, r: Result): Feed | undefined => fs.feeds.find((f) => f.result === r)
+export const feedOf = (fs: FeedSet, r: Result): Feed | undefined => (r === 'share' ? fs.share : fs.feeds.find((f) => f.result === r))
 export const markOf = (fs: FeedSet, r: Result): number | null => {
   const f = feedOf(fs, r)
   return f?.final !== null && f?.final !== undefined ? f.final : f?.price ?? null
@@ -629,13 +642,16 @@ export function step(a0: Account, ctx: Ctx): Account {
     if (x.beat === null && fs.now >= x.start) x = { ...x, beat: ctx.twap(x.result, x.start) }
     if (fs.now >= x.end + 1) {
       const fin = ctx.twap(x.result, x.end)
-      const outcome = x.beat === null || fin === null ? 'void' : fin >= x.beat ? 'up' : 'down'
+      const call = swingCall(x.beat, fin)
+      const outcome = call === 'tie' ? 'void' : call
       const paid = outcome === 'void' ? (x.up + x.down) * 0.5 : outcome === 'up' ? x.up : x.down
       x = { ...x, final: fin, outcome, paid }
       a = { ...a, cash: a.cash + paid }
       if (x.up + x.down > 0) {
-        a = log(a, { t: fs.now, product: 'swing', result: x.result, what: outcome === 'void' ? 'Window void: 50¢ each' : `Window ended ${outcome === 'up' ? 'Up' : 'Down'}`, size: x.up + x.down, price: outcome === 'void' ? 0.5 : 1, fee: 0, pnl: paid - x.cost, via: 'keeper' })
-        a = note(a, fs.now, `Swing window ended ${outcome === 'void' ? 'void' : outcome === 'up' ? 'Up' : 'Down'}: ${money(paid - x.cost, true)}`, paid >= x.cost ? 'up' : 'down')
+        a = log(a, { t: fs.now, product: 'swing', result: x.result, what: call === 'tie' ? 'Window tied: 50¢ each' : outcome === 'void' ? 'Window void: 50¢ each' : `Window ended ${outcome === 'up' ? 'Up' : 'Down'}`, size: x.up + x.down, price: outcome === 'void' ? 0.5 : 1, fee: 0, pnl: paid - x.cost, via: 'keeper' })
+        const teams = feedOf(fs, x.result)?.teams
+        const how = call === 'tie' ? 'level, 50¢ a share back' : outcome === 'void' ? 'void' : teams ? `${outcome === 'up' ? teams.home : teams.away} gained` : outcome === 'up' ? 'Up' : 'Down'
+        a = note(a, fs.now, `Swing window ended ${how}: ${money(paid - x.cost, true)}`, paid >= x.cost ? 'up' : 'down')
       }
     }
     if (x !== h) swing = swing.map((y) => (y.key === h.key ? x : y))

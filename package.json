@@ -2,7 +2,7 @@
   "name": "momentum",
   "version": "0.1.0",
   "private": true,
-  "description": "Momentum: trade the momentum of an NFL or soccer game. Five-minute Up or Down windows and perps up to 5x on a team's win chance, priced on the median of World, Polymarket and Kalshi, on Solana.",
+  "description": "Momentum Markets: a new kind of market. Trade the momentum of an NFL or soccer game, not the final score. Five-minute Up or Down windows and perps up to 5x on a team's win chance, priced on the median of World, Polymarket and Kalshi, on Solana.",
   "scripts": {
     "dev": "next dev -p 3100",
     "build": "next build",

@@ -13,6 +13,10 @@ pub const STATUS_LIVE: u8 = 0;
 pub const STATUS_HALTED: u8 = 1;
 pub const STATUS_FINAL: u8 = 2;
 
+/// Outcomes 0 home, 1 away, 2 draw are the results; 3 is the share, the game's one number
+/// (the home side's win chance plus half the draw), which settles at 50% on a draw.
+pub const OUTCOME_SHARE: u8 = 3;
+
 pub const PLAY_HOME_SCORED: u8 = 1;
 pub const PLAY_AWAY_SCORED: u8 = 2;
 pub const PLAY_PERIOD_ENDED: u8 = 3;
@@ -44,7 +48,7 @@ pub mod feed {
     }
 
     pub fn create_feed(ctx: Context<CreateFeed>, game_hash: [u8; 16], outcome: u8, game_id: String) -> Result<()> {
-        require!(outcome <= 2, FeedError::BadOutcome);
+        require!(outcome <= OUTCOME_SHARE, FeedError::BadOutcome);
         require!(game_id.len() <= 40, FeedError::GameIdTooLong);
         require!(crate::game_hash(&game_id) == game_hash, FeedError::BadGameHash);
         let f = &mut ctx.accounts.feed;
@@ -117,12 +121,13 @@ pub mod feed {
         Ok(())
     }
 
-    /// The game is over: 0 or 100%. Can't be undone.
+    /// The game is over: 0 or 100%, or for the share also 50% (a draw). Can't be undone.
     pub fn finalize(ctx: Context<Oracle>, final_ppm: u32) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let f = &mut ctx.accounts.feed;
         require!(f.status != STATUS_FINAL, FeedError::Final);
-        require!(final_ppm == 0 || final_ppm == PPM, FeedError::BadPrice);
+        let draw = f.outcome == OUTCOME_SHARE && final_ppm == PPM / 2;
+        require!(final_ppm == 0 || final_ppm == PPM || draw, FeedError::BadPrice);
         f.final_ppm = final_ppm;
         f.price_ppm = final_ppm;
         f.twap_ppm = final_ppm;

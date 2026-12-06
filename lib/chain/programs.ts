@@ -48,7 +48,8 @@ export const UNITS = {
   swingBookLen: 8_264,
 }
 
-export const OUTCOME = { home: 0, away: 1, draw: 2 } as const
+/** The Feed's outcome byte: the three results, and 3 for the share (the game's one number, which Swing trades). */
+export const OUTCOME = { home: 0, away: 1, draw: 2, share: 3 } as const
 
 const enc = getAddressEncoder()
 const text = (s: string) => new TextEncoder().encode(s)

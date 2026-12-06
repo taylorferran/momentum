@@ -21,7 +21,7 @@ export function drawRecap(ctx: CanvasRenderingContext2D, font: string, game: Gam
     if (max) while (t.length > 1 && ctx.measureText(t).width > max) t = `${t.slice(0, -2)}…`
     ctx.fillText(t, x, y)
   }
-  // Momentum's colours, by value: a canvas can't read the CSS tokens.
+  // Momentum Markets' colours, by value: a canvas can't read the CSS tokens.
   const C = { page: '#0A0A0A', ink: '#F5F5F2', muted: '#8E8E88', up: '#2CD48E', down: '#FF4F64', accent: '#D4FF3A' }
   ctx.fillStyle = C.page
   ctx.fillRect(0, 0, W, H)
@@ -33,7 +33,7 @@ export function drawRecap(ctx: CanvasRenderingContext2D, font: string, game: Gam
   ;[[72.75, 90.75], [78.4, 75.75], [84, 85.1], [89.6, 72], [95.25, 90.75]].forEach(([x, y], i) => (i ? ctx.lineTo(x!, y!) : ctx.moveTo(x!, y!)))
   ctx.stroke()
   const order = homeFirst(game.league) ? ['home', 'away'] as const : ['away', 'home'] as const
-  text('momentum', 118, 94, 34, C.ink)
+  text('Momentum Markets', 118, 94, 34, C.ink)
   text(game.status === 'final' ? 'Final' : game.status === 'live' ? [game.score?.period, game.score?.clock].filter(Boolean).join(' ') || 'In progress' : 'Before the start', W - 64, 92, 30, C.muted, 'right', 500)
   order.forEach((s, i) => {
     text(game[s].name, 64, 178 + i * 64, 46, C.ink, 'left', 500, 440)

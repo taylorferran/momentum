@@ -136,7 +136,8 @@ export function ExchangeProvider({ children }: { children: ReactNode }) {
   }, [storeKey, ledgerKey])
 
   // Chain: read the game's accounts every few seconds, and at once after a trade.
-  const results = useMemo(() => resultsOf(d.game), [d.game])
+  // The share's Feed too, and only its Swing windows: Swing trades the share, Perps the results.
+  const results = useMemo((): Result[] => [...resultsOf(d.game), 'share'], [d.game])
   // One read at a time: a slow devnet must not have every read overtaken by the next and thrown away.
   const reading = useRef<{ key: string; p: Promise<void> } | null>(null)
   const readKey = `${d.game.id}|${wallet ?? ''}`
@@ -147,7 +148,7 @@ export function ExchangeProvider({ children }: { children: ReactNode }) {
     const p = (async () => {
       try {
         if (typeof window !== 'undefined' && !window.isSecureContext) throw new Error(`This browser turns off the crypto the site needs on ${location.host}. Open it at http://localhost:3100 instead`)
-        const next = await readGame(rpc, d.game.id, results, wallet ? address(wallet) : null)
+        const next = await readGame(rpc, d.game.id, results, wallet ? address(wallet) : null, undefined, ['share'])
         if (reading.current?.key === readKey) { setCg(next); setChainErr(null) }
       } catch (e) {
         console.warn('devnet read failed', e)
@@ -177,7 +178,7 @@ export function ExchangeProvider({ children }: { children: ReactNode }) {
     [d.game, d.markets, d.series, d.events, venues, Math.floor(now), replay, tick])
   const fs = useMemo(() => (chain ? chainFeeds(simFs, cg) : simFs), [chain, simFs, cg])
   const ctx = useMemo<Ctx>(() => ({ fs, twap: (r, t) => twapAt(d.game, d.markets, d.series, venues, r, t, fs.now, replay) }), [fs, d.game, d.markets, d.series, venues, replay])
-  const sigmas = useMemo(() => new Map(fs.feeds.map((f) => [f.result, sigmaOf(f.line, replay ? 60 : 900)])), [fs, replay])
+  const sigmas = useMemo(() => new Map([...fs.feeds, fs.share].map((f) => [f.result, sigmaOf(f.line, replay ? 60 : 900)])), [fs, replay])
   const sigma = useCallback((r: Result) => sigmas.get(r) ?? 0.002, [sigmas])
   const acct = useMemo(() => (chain ? chainAccount(cg, fs, ledger) : simAcct), [chain, cg, fs, ledger, simAcct])
 
@@ -252,7 +253,7 @@ export function ExchangeProvider({ children }: { children: ReactNode }) {
         setSession(r.session)
         via = 'session'
       } else {
-        await signMessage(live.wallet, `Momentum order (practice)\n${order}`)
+        await signMessage(live.wallet, `Momentum Markets order (practice)\n${order}`)
       }
     } catch (e) {
       return { ok: false, message: cancelled((e as Error).message) }

@@ -45,3 +45,4 @@ export function indexPrice(odds: Partial<Record<Venue, Odds>>, r: Result, venues
   const m = s.length >> 1
   return { price: s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2, venues: q.map((x) => x.v) }
 }
+

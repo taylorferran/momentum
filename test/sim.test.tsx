@@ -12,9 +12,9 @@ import type { FeedEvent, Game, Market, UnifiedPosition, Venue, ViewState } from 
 import { VENUES } from '../lib/model/types'
 import { withoutVenues } from '../lib/model/hide'
 import type { Point } from '../lib/model/series'
-import { feeds, playsOf, type FeedSet } from '../lib/sim/feed'
+import { feeds, playsOf, shareOf, type FeedSet } from '../lib/sim/feed'
 import {
-  addTrigger, emptyAccount, faucet, health, liquidationPrice, placePerp, step, swingBuy, swingFee, swingQuote, windowAt, type Account, type Ctx as XCtx,
+  addTrigger, emptyAccount, faucet, health, liquidationPrice, placePerp, step, swingBuy, swingCall, swingFee, swingQuote, windowAt, isTie, type Account, type Ctx as XCtx,
 } from '../lib/sim/exchange'
 import { exposure, lock, outcomes } from '../lib/model/hedge'
 import { fitSoccer, scenarios, soccer } from '../lib/model/scenario'
@@ -76,10 +76,10 @@ test('venues more than 8 cents apart halt the Feed', () => {
   assert.match(feeds(g, l.markets, l.series, [], VEN, 1500, false).feeds[0]!.reason!, /apart/)
 })
 
-test('Swing: Polymarket’s fee, Up on a tie, and a winning share pays $1', () => {
+test('Swing: Polymarket’s fee, a tie pays 50¢ both sides, and a winning share pays $1', () => {
   assert.equal(swingFee(100, 0.5).toFixed(2), '1.25')
   const g = game()
-  const l = lines((t) => 0.6 + (t > 1200 ? 0.03 : 0))
+  const l = lines((t) => 0.6 + (t > 1100 ? 0.03 : 0))
   let a = faucet(emptyAccount(1000), 1000).a
   const c = ctxAt(g, l, 1010)
   const w = windowAt(c.fs, 'home')
@@ -96,15 +96,19 @@ test('Swing: Polymarket’s fee, Up on a tie, and a winning share pays $1', () =
   assert.equal(h.outcome, 'up')
   assert.equal(h.paid, shares)
 
-  // Flat line: the final price equals the price to beat, which is Up.
+  // Flat line: the final price equals the price to beat, a tie: every share pays 50¢.
   const flat = lines(() => 0.5)
   let b = faucet(emptyAccount(1000), 1000).a
   const cf = ctxAt(g, flat, 1010)
   const wf = windowAt(cf.fs, 'home')
   b = swingBuy(b, cf, wf, swingQuote(cf, wf, 0.002), 'down', 10, 'wallet').a
   b = step(b, ctxAt(g, flat, 1300))
-  assert.equal(b.swing[0]!.outcome, 'up')
-  assert.equal(b.swing[0]!.paid, 0)
+  assert.equal(b.swing[0]!.outcome, 'void')
+  assert.ok(isTie(b.swing[0]!))
+  assert.equal(b.swing[0]!.paid, b.swing[0]!.down * 0.5)
+  assert.equal(swingCall(0.5, 0.5004), 'tie')
+  assert.equal(swingCall(0.5, 0.5005), 'up')
+  assert.equal(swingCall(0.5, 0.4995), 'down')
 })
 
 test('Perps: Phoenix margin refuses too much, the liquidation price is where health breaks, and nobody is liquidated while halted', () => {
@@ -207,7 +211,7 @@ const noop = async () => undefined
 const html = (state: ViewState, node: React.ReactNode) => renderToStaticMarkup(
   <Ctx.Provider value={{ state, link: 'open', sid: 's', wallet: null, signedIn: false, connect: noop, disconnect: noop, signIn: noop, replay: noop, viewing: null, view: () => undefined, replaying: false, setReplaying: () => undefined, alerts: false, setAlerts: async () => null } satisfies LiveValue}>{node}</Ctx.Provider>)
 
-test('Swing and Perps render through the replay, with the index, the window and Lock profit', () => {
+test('Swing and Perps (Basic and Pro) render through the replay, with the index, the window and Lock profit', () => {
   for (const t of [0, 30, 91, 140, 175]) {
     const s = at(t)
     for (const page of [<SwingScreen key="s" />, <PerpsScreen key="p" />]) {
@@ -216,12 +220,45 @@ test('Swing and Perps render through the replay, with the index, the window and 
     }
   }
   const swing = html(at(91), <GameView id={GAME}><SwingScreen /></GameView>)
-  assert.match(swing, /Up or Down/)
-  assert.match(swing, /Price to beat/)
-  const perps = html(at(91), <GameView id={GAME}><PerpsScreen /></GameView>)
-  assert.match(perps, /Order book/)
-  assert.match(perps, /Lock profit/)
-  assert.match(perps, /median of the venues/)
+  assert.match(swing, /Who gains by/)
+  assert.match(swing, /if their chances rise/)
+  assert.match(swing, /Pick a side/)
+  assert.match(swing, /The Momentum line/)
+  assert.match(swing, /How Swing works/)
+  assert.doesNotMatch(swing, /role="radiogroup" aria-label="Market"/, 'Swing has no result to pick: it trades the one line')
+  const basic = html(at(91), <GameView id={GAME}><PerpsScreen /></GameView>)
+  assert.match(basic, /Each 1¢ it moves/)
+  assert.match(basic, /If [A-Za-z ]+ score/)
+  assert.match(basic, /Your trades/)
+  assert.match(basic, /Lock profit/)
+  assert.match(basic, /median of the venues/)
+  assert.doesNotMatch(basic, /Order book/)
+  const pro = html(at(91), <GameView id={GAME}><PerpsScreen start="pro" /></GameView>)
+  assert.doesNotMatch(pro, /NaN|undefined|Infinity|\[object/)
+  assert.match(pro, /Order book/)
+  assert.match(pro, /Lock profit/)
+  assert.match(pro, /median of the venues/)
+})
+
+test('the Momentum line: home win chance plus half the draw, scaled to 100, settling at 1, 0.5 or 0', () => {
+  // Chelsea 28, draw 26, Liverpool 48 adds up to 102: scaled, Chelsea's line is 40.2.
+  assert.equal((shareOf({ home: 0.28, draw: 0.26, away: 0.48 }, true)! * 100).toFixed(1), '40.2')
+  assert.equal(shareOf({ home: 0.6, away: 0.42 }, false)!.toFixed(4), (0.6 / 1.02).toFixed(4), 'no draw in the NFL: the home win chance, scaled')
+  assert.equal(shareOf({ home: 0.28, away: 0.48 }, true), null, 'a soccer venue without a draw price has no line')
+
+  const s = at(91)
+  const g = s.games[GAME]!
+  const ms = Object.values(s.markets).filter((m) => m.gameId === GAME)
+  const live = feeds(g, ms, new Map(), Object.values(s.events), VEN, Date.parse(g.startsAt) / 1000 + 91, true)
+  const home = live.feeds.find((f) => f.result === 'home')!.price!, away = live.feeds.find((f) => f.result === 'away')!.price!
+  assert.ok(live.share.price !== null && Math.abs(live.share.price - home / (home + away)) < 0.03, 'the line follows the home side')
+  assert.equal(live.share.result, 'share')
+  assert.equal(live.feeds.some((f) => f.result === 'share'), false, 'Perps never sees the share')
+
+  const end = (h: number, a: number) => feeds({ ...g, status: 'final', score: { ...g.score!, home: h, away: a } }, ms, new Map(), [], VEN, Date.parse(g.startsAt) / 1000 + 1e5, true).share.final
+  assert.equal(end(24, 20), 1)
+  assert.equal(end(20, 24), 0)
+  assert.equal(end(20, 20), 0.5)
 })
 
 test('a feed set always numbers its plays from one', () => {

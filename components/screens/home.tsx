@@ -16,8 +16,10 @@ export const PITCH = {
   /** The word in the title that carries the brand colour. */
   mark: 'momentum',
   /** The punch line: the hook in ink, the promise in grey. */
-  hook: 'Don’t just bet who wins.',
-  sub: 'Trade every swing of the game, live.',
+  hook: 'Don’t bet on the final score.',
+  sub: 'Trade every swing of the game.',
+  /** What Momentum Markets is: a new market type, momentum rather than outcome. */
+  kind: 'A new kind of market',
   sources: 'World, Polymarket and Kalshi',
 }
 
@@ -38,6 +40,8 @@ export interface HomeData {
   /** A wallet with nothing on these games. */
   empty: boolean
   loading: boolean
+  /** The slate (games and their prices) is still arriving; wallet reads don't count. */
+  slateLoading: boolean
   readingWallet: boolean
   positions: UnifiedPosition[]
   e: Exposure
@@ -79,6 +83,7 @@ export function useHome(): HomeData {
     fresh: s.meta.mode === 'live' && s.meta.walletKind === 'none' && !base.held.size,
     empty: !base.held.size,
     loading: s.meta.sources.some((x) => x.state === 'loading'),
+    slateLoading: s.meta.sources.some((x) => !x.id.startsWith('pos-') && x.state === 'loading'),
     readingWallet: s.meta.sources.some((x) => x.id.startsWith('pos-') && x.state === 'loading'),
     e: exposure(heldPositions), worth: worth(heldPositions),
     events: Object.values(s.events).sort((a, b) => b.at.localeCompare(a.at)),

@@ -5,7 +5,7 @@
 
 import type { Address } from '@solana/kit'
 import type { Book } from '../sim/book'
-import type { FeedSet, Result } from '../sim/feed'
+import type { Feed, FeedSet, Result } from '../sim/feed'
 import { emptyAccount, swingQuote as simQuote, type Account, type Ctx, type Fill, type Hold, type Isolated, type Note, type Order, type Position, type Quote, type Trigger, type TriggerOn, type Window } from '../sim/exchange'
 import { FEED_STATUS, type ConditionalAcct, type PositionAcct, type TraderAcct } from './accounts'
 import { UNITS } from './programs'
@@ -28,14 +28,17 @@ export const emptyLedger = (): Ledger => ({ v: 1, fills: [], notes: [], costs: {
 const ppm = (n: number) => n / UNITS.ppm
 const contracts = (lots: bigint) => Number(lots) / UNITS.lotsPerContract
 
-/** The Feed set with each result's on-chain price, TWAP and status; a result not on chain yet is shown halted. */
+/**
+ * The Feed set with each result's on-chain price, TWAP and status; a result not on chain yet is
+ * shown halted. The share has a Feed and no Perps market, so it needs only the Feed.
+ */
 export function chainFeeds(fs: FeedSet, cg: ChainGame | null): FeedSet {
   if (!cg) return fs
   let playSeq = 0
-  const feeds = fs.feeds.map((f) => {
+  const over = (f: Feed): Feed => {
     const s = cg.sides.find((x) => x.addrs.result === f.result)
     const cf = s?.feed
-    if (!cf || !s.market) return { ...f, status: 'halted' as const, reason: 'Not open on devnet yet: the bot opens each market before the game' }
+    if (!cf || (!s.market && f.result !== 'share')) return { ...f, status: 'halted' as const, reason: 'Not open on devnet yet: the bot opens each market before the game' }
     playSeq = Math.max(playSeq, cf.play_seq)
     if (cf.publish_ts === 0n) return { ...f, status: 'halted' as const, reason: 'Waiting for the first price from the oracle' }
     const status = FEED_STATUS[cf.status] ?? 'halted'
@@ -44,11 +47,16 @@ export function chainFeeds(fs: FeedSet, cg: ChainGame | null): FeedSet {
     return {
       ...f, price, twap: ppm(cf.twap_ppm), spread: ppm(cf.spread_ppm), status, line,
       reason: status === 'halted' ? (f.status === 'halted' ? f.reason : 'Halted by the oracle') : status === 'final' ? 'Full time' : null,
-      final: status === 'final' ? (cf.final_ppm >= UNITS.ppm ? 1 as const : 0 as const) : null,
+      final: status === 'final' ? finalOf(cf.final_ppm) : null,
     }
-  })
-  return { ...fs, feeds, playSeq }
+  }
+  const feeds = fs.feeds.map(over)
+  // The share's play count is the same game's: it only counts when its Feed is read.
+  const share = cg.sides.some((x) => x.addrs.result === 'share') ? over(fs.share) : fs.share
+  return { ...fs, feeds, share, playSeq }
 }
+
+const finalOf = (n: number): Feed['final'] => (n >= UNITS.ppm ? 1 : n <= 0 ? 0 : 0.5)
 
 const entryOf = (p: PositionAcct) => (p.lots === 0n ? 0 : (Number(p.quote) * 100) / Math.abs(Number(p.lots)) / UNITS.ppm)
 

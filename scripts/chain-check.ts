@@ -35,7 +35,8 @@ async function main() {
   if (!w || !id) throw new Error('pnpm chain:check <wallet> <game-id>')
   const me = address(w)
   const relayer = (await roleKey('relayer')).address
-  const results: Result[] = id.startsWith('epl-') ? ['home', 'draw', 'away'] : ['home', 'away']
+  // The share last: Perps trades the results, Swing the share.
+  const results: Result[] = [...(id.startsWith('epl-') ? ['home', 'draw', 'away'] as const : ['home', 'away'] as const), 'share']
   const g = await readGame(rpc, id, results, me)
   const cross = await PDAS.trader(me, 0, 0)
   const h = g.holder!

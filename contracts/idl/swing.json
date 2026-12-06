@@ -1279,7 +1279,8 @@
     {
       "name": "resolve",
       "docs": [
-        "Anyone, after the end: Up if the final TWAP is at least the price to beat (a tie is Up).",
+        "Anyone, after the end: Up if the final TWAP is above the price to beat, Down if below,",
+        "and 50/50 if within `TIE_PPM` of it (a tie refunds both sides at 50¢ a share).",
         "If the Feed went Final instead, its final price decides."
       ],
       "discriminator": [

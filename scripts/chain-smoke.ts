@@ -20,7 +20,8 @@ const rpc = new Rpc(endpoints(process.env.DEVNET_RPC_URL, [DEVNET_RPC, DEVNET_RP
 async function main() {
   const id = process.argv[2]
   if (!id) throw new Error('pnpm chain:smoke <game-id>')
-  const results: Result[] = id.startsWith('epl-') ? ['home', 'draw', 'away'] : ['home', 'away']
+  // The share last: Perps trades the results, Swing the share.
+  const results: Result[] = [...(id.startsWith('epl-') ? ['home', 'draw', 'away'] as const : ['home', 'away'] as const), 'share']
   const admin = await adminKey()
   const k = await freshKey()
   const me = keySigner(k.address, k.keys)

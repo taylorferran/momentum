@@ -24,13 +24,14 @@ export function GameTabs({ className }: { className?: string }) {
   const base = `/game/${game.id}`
   const tabs = [[`${base}/perps`, 'Perps'], [`${base}/swing`, 'Swing'], [base, 'Overview']] as const
   return (
-    <nav aria-label="Game pages" className={clsx('scrollbar-hide -mx-4 flex gap-1 overflow-x-auto px-4', className)}>
+    <nav aria-label="Game pages" className={clsx('scrollbar-hide -mx-4 flex gap-7 overflow-x-auto border-b border-line px-4', className)}>
       {tabs.map(([href, label]) => {
         const on = path === href
         return (
           <Link key={href} href={href} aria-current={on ? 'page' : undefined}
-            className={clsx('flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-[15px] font-medium transition-colors', on ? 'pill-on' : 'text-muted hover:text-ink')}>
+            className={clsx('relative flex h-11 shrink-0 items-center text-[17px] font-medium transition-colors', on ? 'text-ink' : 'text-dim hover:text-second')}>
             {label}
+            {on && <span aria-hidden className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-ink" />}
           </Link>
         )
       })}
@@ -47,7 +48,7 @@ export function GameBar() {
     <header className="mb-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <Link href="/" aria-label="All games" className="pill grid size-9 shrink-0 place-items-center rounded-full">
+          <Link href="/" aria-label="All games" className="-ml-2 grid size-9 shrink-0 place-items-center text-muted transition-colors hover:text-ink">
             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden><path d="m15 6-6 6 6 6" /></svg>
           </Link>
           <span className="flex shrink-0 -space-x-2.5"><TeamBall team={g[a]} size={34} /><TeamBall team={g[b]} size={34} /></span>
@@ -68,21 +69,52 @@ export function GameBar() {
   )
 }
 
-/** Pick which result's market to trade: home, away, and the draw in soccer. */
+/**
+ * Pick which result's market to trade: home, away, and the draw in soccer. A row
+ * of figures, each price big with its name under it; the picked one in ink with
+ * a bar under it, the rest grey. No boxes.
+ */
 export function ResultPicker({ className }: { className?: string }) {
   const x = useExchange()
   return (
-    <div role="group" aria-label="Market" className={clsx('flex gap-1.5', className)}>
-      {x.fs.feeds.map((f) => (
-        <button key={f.result} onClick={() => x.setPick(f.result)} aria-pressed={x.pick === f.result}
-          className={clsx('flex h-10 items-center gap-2 rounded-full px-3.5 text-[14px] font-medium', x.pick === f.result ? 'pill-on' : 'pill text-second')}>
-          {f.label}
-          <span className={clsx('tabular-nums', x.pick === f.result ? 'text-page/60' : 'text-muted')}>{cents(f.price)}</span>
-        </button>
-      ))}
+    <div role="radiogroup" aria-label="Market" className={clsx('scrollbar-hide flex gap-7 overflow-x-auto md:gap-9', className)}>
+      {x.fs.feeds.map((f) => {
+        const on = x.pick === f.result
+        return (
+          <button key={f.result} type="button" role="radio" aria-checked={on} onClick={() => x.setPick(f.result)}
+            className={clsx('group relative shrink-0 pb-2.5 text-left transition-colors', on ? 'text-ink' : 'text-dim hover:text-second')}>
+            <span className="block text-[26px] font-medium leading-tight tracking-tight tabular-nums md:text-[30px]">{cents(f.price)}</span>
+            <span className={clsx('block text-[13px] font-medium', on ? 'text-second' : 'text-dim group-hover:text-muted')}>{f.label}</span>
+            <span aria-hidden className={clsx('absolute inset-x-0 bottom-0 h-[2px] rounded-full transition-opacity', on ? 'bg-ink' : 'bg-transparent')} />
+          </button>
+        )
+      })}
     </div>
   )
 }
+
+/** A row of words to pick one from: the picked one in ink with a bar under it, the rest grey. The app's tabs, without boxes. */
+export function Choice<K extends string | number>({ options, value, onChange, label, className, size = 'md' }: {
+  options: readonly (readonly [K, ReactNode])[]; value: K | null; onChange: (k: K) => void; label: string; className?: string; size?: 'sm' | 'md' | 'lg'
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className={clsx('flex', size === 'sm' ? 'gap-4' : 'gap-5', className)}>
+      {options.map(([k, text]) => {
+        const on = value === k
+        return (
+          <button key={String(k)} type="button" role="radio" aria-checked={on} onClick={() => onChange(k)}
+            className={clsx('relative pb-1.5 font-medium tabular-nums transition-colors', size === 'sm' ? 'text-[14px]' : size === 'lg' ? 'text-[17px]' : 'text-[15px]', on ? 'text-ink' : 'text-dim hover:text-second')}>
+            {text}
+            <span aria-hidden className={clsx('absolute inset-x-0 bottom-0 h-[2px] rounded-full', on ? 'bg-ink' : 'bg-transparent')} />
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** A quiet text action in a row or list: Close, Cancel, Collect. */
+export const textAction = 'shrink-0 text-[13px] font-medium text-second underline decoration-faint underline-offset-4 transition-colors hover:text-ink hover:decoration-ink disabled:opacity-50'
 
 /** The picked result's Feed, or the first. */
 export function usePicked(): Feed {
@@ -125,11 +157,12 @@ export function VenueStrip({ feed, className }: { feed: Feed; className?: string
   )
 }
 
+/** The Feed's state as a dot and a word: green Live, amber Halted (or the goal guard), grey Settled. */
 export function FeedBadge({ feed }: { feed: Feed }) {
-  const tone = feed.status === 'live' ? 'bg-up/10 text-up' : feed.status === 'halted' ? 'bg-warn/10 text-warn' : 'bg-tint/[0.06] text-second'
+  const tone = feed.status === 'live' ? 'text-up' : feed.status === 'halted' ? 'text-warn' : 'text-second'
   return (
-    <span className={clsx('inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-semibold', tone)}>
-      {feed.status === 'live' && <span className="size-1.5 rounded-full bg-up animate-live" />}
+    <span className={clsx('inline-flex items-center gap-1.5 text-[13px] font-medium', tone)}>
+      <span aria-hidden className={clsx('size-1.5 rounded-full', feed.status === 'live' ? 'bg-up animate-live' : feed.status === 'halted' ? 'bg-warn' : 'bg-dim')} />
       {feed.status === 'halted' && feed.reason?.startsWith('Goal guard') ? 'Goal guard' : STATUS_TEXT[feed.status]}
     </span>
   )
@@ -146,7 +179,7 @@ export function AccountCard({ children }: { children?: ReactNode }) {
           <p className="text-[13px] text-muted">Practice account</p>
           <p className="text-[28px] font-medium tracking-tight tabular-nums">{money(x.acct.cash)}</p>
         </div>
-        <button onClick={() => (x.wallet ? void x.faucet() : x.setNeedWallet(true))} className="pill h-10 rounded-full px-4 text-[14px] font-medium">
+        <button onClick={() => (x.wallet ? void x.faucet() : x.setNeedWallet(true))} className="pill h-10 rounded-[12px] px-4 text-[14px] font-medium">
           {x.wallet ? 'Get 1,000 practice USDC' : 'Connect Solflare'}
         </button>
       </div>
@@ -168,12 +201,12 @@ function ChainAccount({ children }: { children?: ReactNode }) {
           <p className="text-[28px] font-medium tracking-tight tabular-nums">{h ? money(health(x.acct, x.fs).ec) : '-'}</p>
           {h && !h.cross.acct && <p className="text-[13px] text-muted">Deposit to start trading.</p>}
         </div>
-        {!x.wallet && <button onClick={() => x.setNeedWallet(true)} className="pill-accent h-10 rounded-full px-4 text-[14px] font-medium">Connect Solflare</button>}
+        {!x.wallet && <button onClick={() => x.setNeedWallet(true)} className="pill-accent h-10 rounded-[12px] px-4 text-[14px] font-medium">Connect Solflare</button>}
       </div>
       {x.wallet && (
         <div className="mt-3 flex gap-1.5">
-          <button onClick={() => setFunds('deposit')} className="pill-accent h-9 flex-1 rounded-full text-[13px] font-medium">Deposit</button>
-          <button onClick={() => setFunds('withdraw')} className="pill h-9 flex-1 rounded-full text-[13px] font-medium">Withdraw</button>
+          <button onClick={() => setFunds('deposit')} className="pill-accent h-10 flex-1 rounded-[12px] text-[14px] font-medium">Deposit</button>
+          <button onClick={() => setFunds('withdraw')} className="pill h-10 flex-1 rounded-[12px] text-[14px] font-medium">Withdraw</button>
         </div>
       )}
       {children}
@@ -191,9 +224,9 @@ export function OneTap() {
   return (
     <>
       <button onClick={() => setOpen(true)} aria-label={s ? 'One-tap trading is on' : 'Turn on one-tap trading'}
-        className={clsx('flex h-10 items-center gap-2 rounded-full px-4 text-[14px] font-medium', s ? 'pill-on' : 'pill')}>
-        <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
-        {s ? <span className="tabular-nums">One-tap · {money(Math.max(0, s.limits.total - s.spent))} left</span> : 'One-tap off'}
+        className="flex h-10 items-center gap-2 text-[14px] font-medium text-second transition-colors hover:text-ink">
+        <svg viewBox="0 0 24 24" className={clsx('size-4', s ? 'text-accent' : 'text-dim')} fill="currentColor" aria-hidden><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
+        {s ? <span className="tabular-nums">One-tap on · {money(Math.max(0, s.limits.total - s.spent))} left</span> : <span>Turn on one-tap</span>}
       </button>
       {open && <OneTapSheet onClose={() => setOpen(false)} />}
       {x.needWallet && <WalletPicker onClose={() => x.setNeedWallet(false)} />}
@@ -301,7 +334,7 @@ export function TradeTeaser() {
       <p className="mt-2 text-[12px] text-muted">The median of the venues: what Swing and Perps settle on.</p>
       <div className="mt-4 grid grid-cols-2 gap-2">
         <Link href={`/game/${game.id}/swing`} className="pill flex h-11 flex-col items-center justify-center rounded-[14px] text-[14px] font-medium leading-tight">
-          Swing<span className="text-[11px] font-normal text-muted">Up or Down, {Math.round(x.fs.windowS / 60) || x.fs.windowS + 's'}{x.fs.windowS >= 60 ? ' min' : ''}</span>
+          Swing<span className="text-[11px] font-normal text-muted">Who gains, {Math.round(x.fs.windowS / 60) || x.fs.windowS + 's'}{x.fs.windowS >= 60 ? ' min' : ''}</span>
         </Link>
         <Link href={`/game/${game.id}/perps`} className="pill-accent flex h-11 flex-col items-center justify-center rounded-[14px] text-[14px] font-medium leading-tight">
           Perps<span className="text-[11px] font-normal text-on-accent/70">up to 5x</span>

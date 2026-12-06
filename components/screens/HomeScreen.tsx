@@ -12,6 +12,7 @@ import { LEAGUE_LABEL } from '@/lib/matching/teams'
 import { useLive } from '@/lib/client/live'
 import { Segmented, TeamBall, TextTabs } from '../kit'
 import { Pnl, Tick, VenueIcon } from '../ui'
+import { Loading } from '../Games'
 import { byDay, PITCH, profit, sidesOf, status, useHome, type HomeData } from './home'
 
 /**
@@ -21,14 +22,33 @@ import { byDay, PITCH, profit, sidesOf, status, useHome, type HomeData } from '.
  */
 export function Home() {
   const h = useHome()
+  const ready = useSettled(h.market !== null || !h.slateLoading)
+  if (!ready) return <Loading lost={false} />
   return (
-    <div className="space-y-14 md:space-y-20">
+    <div className="animate-fade-in space-y-14 md:space-y-20">
       <Hero h={h} />
       <Markets h={h} />
       <Products h={h} />
       {h.sheet}
     </div>
   )
+}
+
+/**
+ * True once the page has what its first screen needs (a market to put
+ * forward, or the slate has finished arriving with none), so the headline and
+ * the market strip appear together instead of the strip popping in after.
+ * Gives up waiting after four seconds, and never goes back to false.
+ */
+function useSettled(has: boolean): boolean {
+  const [ok, setOk] = useState(has)
+  useEffect(() => { if (has) setOk(true) }, [has])
+  useEffect(() => {
+    if (ok) return
+    const t = setTimeout(() => setOk(true), 4000)
+    return () => clearTimeout(t)
+  }, [ok])
+  return ok || has
 }
 
 /** Venues with game prices (Mentioned's words aren't), in display order. */
@@ -71,15 +91,17 @@ function Hero({ h }: { h: HomeData }) {
   return (
     <section className="pt-2 md:pt-4">
       <p className="flex flex-wrap items-center justify-center gap-2 text-[14px] text-muted">
+        <span className="font-semibold text-ink">{PITCH.kind}</span>
+        <span aria-hidden className="text-faint">·</span>
         <span className="flex -space-x-1">{venues.map((v) => <VenueIcon key={v} venue={v} size={22} />)}</span>
-        Priced by {PITCH.sources}
+        priced by {PITCH.sources}
       </p>
       <div className="@container mt-4 text-center">
         {/* One line at every width: the size follows the page (the line is 8.26em wide in Big Shoulders 800). */}
         <h1 className="whitespace-nowrap font-display text-[length:clamp(40px,11.6cqi,180px)] font-extrabold uppercase leading-[0.86]">
           {PITCH.title.slice(0, -PITCH.mark.length)}<span className="momentum-word">{PITCH.mark}</span>
         </h1>
-        {/* One line from small tablets up: 26.78em wide in Archivo 500, so 3.6cqi fits. Phones wrap it. */}
+        {/* One line from small tablets up: 26.36em wide in Archivo 500, so 3.6cqi fits. Phones wrap it. */}
         <p className="mt-5 text-balance text-[19px] font-medium leading-snug tracking-[-0.01em] sm:whitespace-nowrap sm:text-[length:clamp(15px,3.6cqi,34px)] md:mt-7">
           {PITCH.hook} <span className="text-muted">{PITCH.sub}</span>
         </p>
@@ -150,12 +172,18 @@ function LiveMarket({ g, h }: { g: Game; h: HomeData }) {
         </div>
 
         <div className={cell}>
-          <p className="flex items-center justify-between text-[13px] text-muted"><span>Swing · {g.home.short} up or down?</span><span>5 min</span></p>
-          <p className="mt-3 text-[13px] text-muted">{h.replayMode ? 'Windows in this replay' : 'This window ends in'}</p>
-          <p className="text-[44px] font-semibold leading-none tracking-[-0.03em] tabular-nums" suppressHydrationWarning>{h.replayMode ? '20s' : mmss(left)}</p>
+          <p className="text-[13px] text-muted">Swing · every five minutes</p>
+          <p className="mt-3 text-[22px] font-medium leading-tight tracking-tight">Who gains in the next five minutes?</p>
+          <p className="mt-1.5 text-[14px] leading-snug text-muted">Back the team whose chances you think rise. Right pays $1 a share.</p>
+          <p className="mt-3 text-[28px] font-semibold leading-none tracking-tight tabular-nums" suppressHydrationWarning>
+            {h.replayMode ? '20s windows' : <>{mmss(left)} <span className="text-[14px] font-normal text-muted">left in this window</span></>}
+          </p>
           <div className="mt-auto grid grid-cols-2 gap-2 pt-5">
-            <Link href={swing(g)} className="pill-yes flex h-12 items-center justify-center rounded-[12px] text-[15px] font-semibold">▲ Up</Link>
-            <Link href={swing(g)} className="pill-no flex h-12 items-center justify-center rounded-[12px] text-[15px] font-semibold">▼ Down</Link>
+            {[a, b].map((s) => (
+              <Link key={s} href={swing(g)} className={clsx('flex h-12 min-w-0 items-center justify-center truncate rounded-[12px] px-2 text-[15px] font-semibold', s === 'home' ? 'pill-yes' : 'pill-no')}>
+                {g[s].short} {s === 'home' ? '▲' : '▼'}
+              </Link>
+            ))}
           </div>
         </div>
 
@@ -286,9 +314,9 @@ function Row({ g, h }: { g: Game; h: HomeData }) {
         )}
       </Link>
       {priced ? (
-        <span className="hidden shrink-0 gap-1.5 md:flex">
-          <Link href={swing(g)} className="pill flex h-9 items-center rounded-full px-3.5 text-[13px] font-medium">Swing</Link>
-          <Link href={perps(g)} className="pill-on flex h-9 items-center rounded-full px-3.5 text-[13px] font-medium">Perps</Link>
+        <span className="hidden shrink-0 items-center gap-4 md:flex">
+          <Link href={swing(g)} className="text-[14px] font-medium text-second underline decoration-faint underline-offset-4 hover:text-ink hover:decoration-ink">Swing</Link>
+          <Link href={perps(g)} className="text-[14px] font-medium text-ink underline decoration-faint underline-offset-4 hover:decoration-ink">Perps</Link>
         </span>
       ) : (
         <Link href={`/game/${g.id}`} aria-label="Open game" className="shrink-0 text-dim">
@@ -306,10 +334,10 @@ function Products({ h }: { h: HomeData }) {
     <section aria-label="How to trade a game">
       <h2 className="text-[28px] font-medium tracking-tight md:text-[32px]">Three ways to trade a game</h2>
       <div className="mt-5 grid gap-4 md:grid-cols-3">
-        <Card tag="Swing" title="Up or Down, every five minutes" href={g ? swing(g) : null} cta="Play Swing" points={[
-          'Will the Bills’ win chance be higher at 21:50 than at 21:45? Pick a side.',
-          'A winning share pays $1, settled on the three-venue median. Polymarket’s rules and fee.',
-          'A new window every five minutes, all game.',
+        <Card tag="Swing" title="Who gains, every five minutes" href={g ? swing(g) : null} cta="Play Swing" points={[
+          'Pick the team you think gains in the next five minutes. Right pays $1 a share.',
+          'Gains means their chances rise: every venue’s price, in one number that moves with every play.',
+          'A new window every five minutes, all game, on the middle of Polymarket, Kalshi and World.',
         ]} />
         <Card tag="Perps" title="Win chance, up to 5x" href={g ? perps(g) : null} cta="Open perps" accent points={[
           'Phoenix’s order book, margin, funding and liquidation, on a team’s chance to win.',

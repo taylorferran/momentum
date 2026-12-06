@@ -26,7 +26,8 @@ async function kora<T>(method: string, params: Record<string, unknown> = {}): Pr
 async function main() {
   const id = process.argv[2]
   if (!id) throw new Error('pnpm kora:smoke <game-id>')
-  const results: Result[] = id.startsWith('epl-') ? ['home', 'draw', 'away'] : ['home', 'away']
+  // The share last: Perps trades the results, Swing the share.
+  const results: Result[] = [...(id.startsWith('epl-') ? ['home', 'draw', 'away'] as const : ['home', 'away'] as const), 'share']
   const payer = address((await kora<{ signer_address: string }>('getPayerSigner')).signer_address)
   const relay: Relay = { payer, submit: async (transaction) => (await kora<{ signature: string }>('signAndSendTransaction', { transaction })).signature }
   const k = await freshKey()

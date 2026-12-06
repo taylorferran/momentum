@@ -85,12 +85,16 @@ export interface ChainGame {
 /** Windows read for each result: the past few (to collect), the current one and the next. */
 const PAST = 6
 
-/** Everything about one game on chain, and one wallet's share of it, in a few batched reads. */
-export async function readGame(rpc: Rpc, gameId: string, results: Result[], wallet: Address | null, now = Math.floor(Date.now() / 1000)): Promise<ChainGame> {
+/**
+ * Everything about one game on chain, and one wallet's share of it, in a few batched reads.
+ * `results` are the Feeds to read (the share has a Feed but no Perps market); `swing` the
+ * Feeds whose Swing windows to read, every one of `results` unless given.
+ */
+export async function readGame(rpc: Rpc, gameId: string, results: Result[], wallet: Address | null, now = Math.floor(Date.now() / 1000), swing: Result[] = results): Promise<ChainGame> {
   const addrs = await resultAddrs(gameId, results)
   const cur = windowStart(now)
   const starts = Array.from({ length: PAST + 2 }, (_, i) => cur + (1 - i) * WINDOW_S)
-  const swings = await Promise.all(addrs.flatMap((a) => starts.map(async (s) => ({ result: a.result, addrs: await swingAddrs(a.feed, s) }))))
+  const swings = await Promise.all(addrs.filter((a) => swing.includes(a.result)).flatMap((a) => starts.map(async (s) => ({ result: a.result, addrs: await swingAddrs(a.feed, s) }))))
   const isoAddrs = wallet ? await Promise.all(Array.from({ length: ISOLATED }, (_, i) => PDAS.trader(wallet, 0, i + 1))) : []
   const cross = wallet ? await PDAS.trader(wallet, 0, 0) : null
   const walletUsdc = wallet ? await ata(wallet) : null

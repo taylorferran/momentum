@@ -66,14 +66,14 @@ No single venue's price is the true win chance, but the median of three venues i
 
 ## 3. Feed program
 
-One account per (game, outcome), updated by a single oracle key held by the Momentum server.
+One account per (game, outcome), updated by a single oracle key held by the Momentum server. Outcomes 0 to 2 are the results, which Perps trades. Outcome 3 is the **share** (the Momentum line on screen): one number for the whole game, the home side's win chance plus half the draw. Each venue's share is worked out from its three prices scaled to add up to one, and the oracle publishes the median of those, under the same rules as a result. Swing trades the share; it has no Perps market.
 
 ### `Feed` account (PDA `["feed", game_hash, outcome]`, where `game_hash = sha256(game_id)[..16]`)
 
 | Field | Type | Meaning |
 |---|---|---|
 | `game_id` | [u8; 40] | e.g. `epl-2026-12-02-mun-new` |
-| `outcome` | u8 | 0 home, 1 away, 2 draw |
+| `outcome` | u8 | 0 home, 1 away, 2 draw, 3 share |
 | `price_ppm` | u32 | Median win chance right now |
 | `twap_ppm` | u32 | Average of the oracle's samples over the last 60 seconds |
 | `spread_ppm` | u32 | Highest venue minus lowest |
@@ -97,7 +97,7 @@ One account per (game, outcome), updated by a single oracle key held by the Mome
 | `publish(price, twap, spread, venues, ts)` | oracle | Not Final. Prices at most 1_000_000. `ts` later than the last update and no more than 5 s in the future. At least two venue bits set. Sets status Live, appends to `history` |
 | `play(kind, score_home, score_away, period, ts)` | oracle | Not Final. The score may only go up, and only on the side that scored. `play_seq += 1`. Sets status Halted (the goal guard, below) |
 | `halt(ts)` | oracle | Sets status Halted and appends a Halted sample |
-| `finalize(final_ppm)` | oracle | 0 or 1_000_000 only. Sets status Final. Can't be undone |
+| `finalize(final_ppm)` | oracle | 0 or 1_000_000; the share also 500_000 (a draw). Sets status Final. Can't be undone |
 
 ### How the server computes a price
 
@@ -148,8 +148,8 @@ Both Swing and Perps match orders on chain with the same engine, so it's written
   - So every share in existence is fully backed, and the program can never owe more than it holds.
 - **Price to beat:** the Feed's 60-second TWAP at the window's start.
 - **Final price:** the Feed's 60-second TWAP at the window's end.
-- **Resolution:** **Up if the final price is equal to or greater than the price to beat, Down if it is lower.** A tie resolves Up, exactly as Polymarket's rule does.
-- **Payout:** each winning token redeems for $1 and each losing token for $0. There's no redemption deadline.
+- **Resolution:** **Up if the final price is above the price to beat, Down if it is below, and a tie if it is within 500 ppm of it** (`TIE_PPM`, 0.05 on the screen's 0 to 100 scale, so a tie is exactly what the screen shows as no change). Polymarket resolves a tie Up; that suits a crypto price, which is almost never exactly level, but the Momentum line is often flat for minutes, which would make Up win nearly every quiet window. Changed on 2026-12-06.
+- **Payout:** each winning token redeems for $1 and each losing token for $0; on a tie every token, Up or Down, redeems for 50¢ (the same `STATUS_HALF` as a window with no price). That is close to a refund, since a level line trades near 50¢; an exact refund isn't possible, as shares change hands at many prices. There's no redemption deadline.
 
 ### Timing
 
@@ -685,7 +685,7 @@ The harness is LiteSVM or anchor-bankrun, which lets tests jump the clock and sl
   - all four match types;
   - a taker's excess escrow is refunded;
   - the fee matches the formula;
-  - a tie resolves Up;
+  - a tie (within 500 ppm) resolves 50/50, and 500 ppm either way resolves Up or Down;
   - a missing price resolves 50/50;
   - redeem;
   - all tokens redeemed means the vault is empty (the backing invariant).

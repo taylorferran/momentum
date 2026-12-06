@@ -271,19 +271,19 @@ fn swing_window_end_to_end() {
     env.ok(&[cancel], &[&carol]);
     assert_eq!(env.balance(&c_usdc), before + 30 * CENT);
 
-    // Price to beat at the start, final at the end. Equal: a tie resolves Up.
+    // Price to beat at the start, final at the end. Within 0.05 of it: a tie, 50¢ a share each side.
     env.set_time(start + 3);
     env.publish(520_000, start + 3);
     env.ok(&[ix(swing::ID, record(&env, &m), swing::instruction::RecordBeat {})], &[]);
     let early = ix(swing::ID, record(&env, &m), swing::instruction::Resolve {});
     assert!(env.fail(&[early], &[]).contains("TooEarly"));
     env.set_time(start + 302);
-    env.publish(520_000, start + 302);
+    env.publish(520_400, start + 302);
     env.ok(&[ix(swing::ID, record(&env, &m), swing::instruction::Resolve {})], &[]);
     let mk: swing::SwingMarket = env.get(&m.key);
-    assert_eq!((mk.beat_ppm, mk.final_ppm, mk.status), (520_000, 520_000, swing::STATUS_UP));
+    assert_eq!((mk.beat_ppm, mk.final_ppm, mk.status), (520_000, 520_400, swing::STATUS_HALF));
 
-    // Everyone redeems: Up pays $1, Down $0, and the vault ends empty.
+    // Everyone redeems: each share pays 50¢ either side, and the vault ends empty.
     let paid: u64 = [&alice, &bob, &carol, &dave].iter().map(|u| redeem_all(&mut env, &m, u)).sum();
     assert_eq!(paid, 15 * USDC, "15 pairs outstanding: 20 minted, 5 merged");
     assert_eq!(env.balance(&m.vault), 0);
@@ -331,4 +331,22 @@ fn swing_down_and_fifty_fifty() {
     let before = env.balance(&usdc);
     env.ok(&[ix(swing::ID, accs, swing::instruction::Redeem { up_amount: env.balance(&up), down_amount: 0 })], &[&user]);
     assert_eq!(env.balance(&usdc) - before, 2 * USDC);
+}
+
+#[test]
+fn swing_tie_band() {
+    let mut env = Env::new();
+    setup(&mut env);
+    // (final minus the price to beat, status): under 500 ppm either way is a tie.
+    for (k, (moved, want)) in [(499i64, swing::STATUS_HALF), (-499, swing::STATUS_HALF), (500, swing::STATUS_UP), (-500, swing::STATUS_DOWN)].into_iter().enumerate() {
+        let start = T0 + 600 * (k as i64 + 1);
+        let m = create_market(&mut env, start);
+        env.set_time(start + 1);
+        env.publish(500_000, start + 1);
+        env.ok(&[ix(swing::ID, record(&env, &m), swing::instruction::RecordBeat {})], &[]);
+        env.set_time(start + 301);
+        env.publish((500_000 + moved) as u32, start + 301);
+        env.ok(&[ix(swing::ID, record(&env, &m), swing::instruction::Resolve {})], &[]);
+        assert_eq!(env.get::<swing::SwingMarket>(&m.key).status, want, "moved {moved}");
+    }
 }

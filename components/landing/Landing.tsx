@@ -6,11 +6,13 @@ import { Wordmark } from '../brand'
 import { APP_URL } from '@/lib/site'
 import type { Tape } from './tape'
 
-// The landing page. It opens on a game's win chance streaming across the
-// whole screen, plays moving it, and asks the visitor to call the next five
-// seconds: the product in one tap. Then Swing and Perps, the two ways to
-// trade it, each a small screen from the app playing a worked example, then
-// the extras, then where the price comes from. The hero's game is simulated
+// The landing page for Momentum Markets, sold as a new kind of market: you
+// trade the momentum of a game, not its final outcome. It opens on a game's
+// win chance streaming across the whole screen, plays moving it, and asks the
+// visitor to call the next five seconds: the product in one tap. Then the new
+// market set against the outcome markets everyone knows, then Swing and
+// Perps, the two ways to trade it, each a small screen from the app playing a
+// worked example, then the extras, then where the price comes from. The hero's game is simulated
 // and says so; the examples' figures are worked examples.
 
 // ---- Hooks ----------------------------------------------------------------
@@ -122,11 +124,14 @@ function Hero() {
   return (
     <section aria-label="Trade the momentum" className="relative flex h-svh min-h-[640px] flex-col pt-20 md:pt-24">
       <div className="@container mx-auto w-full max-w-[1280px] px-5 text-center md:px-8">
+        <p className="mb-3 inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12px] font-bold uppercase tracking-[0.16em] text-second ring-1 ring-tint/15 md:mb-4 md:text-[13px]">
+          <span aria-hidden className="size-1.5 rounded-full bg-accent" />A new kind of market
+        </p>
         <h1 className="whitespace-nowrap font-display text-[length:clamp(32px,11.4cqi,150px)] font-extrabold uppercase leading-[0.86]">
           Trade the <span className="momentum-word">momentum</span>
         </h1>
         <p className="mt-3 text-[16px] font-medium leading-snug text-ink md:mt-4 md:text-[21px]">
-          Don’t just bet who wins. <span className="text-muted">Trade every swing of the game, live.</span>
+          Don’t bet on the final score. <span className="text-muted">Trade every swing of the game.</span>
         </p>
       </div>
 
@@ -155,7 +160,7 @@ function Hero() {
           ) : (
             <>
               <p className={clsx('font-display text-[30px] font-extrabold uppercase leading-none md:text-[38px]', round.won ? 'text-up' : 'text-down')}>{round.won ? 'You called it' : 'Not this time'}</p>
-              <p className="mt-1.5 text-[15px] tabular-nums text-muted">{pct(round.start)} to {pct(round.end)}. On Momentum that’s a Swing, and it pays.</p>
+              <p className="mt-1.5 text-[15px] tabular-nums text-muted">{pct(round.start)} to {pct(round.end)}. On Momentum Markets that’s a Swing, and it pays.</p>
             </>
           )}
         </div>
@@ -413,6 +418,42 @@ function Result({ show, z, children }: { show: boolean; z: number; children: Rea
 
 const V = ({ children }: { children: ReactNode }) => <span className="text-accent">{children}</span>
 
+/** What a momentum market is, set against the outcome markets everyone knows. */
+const VERSUS = [
+  ['You trade', 'Who wins', 'Every swing in between'],
+  ['You get paid', 'At the final whistle', 'Every five minutes, or when you close'],
+  ['A touchdown', 'Moves your price', 'Is the trade'],
+  ['Leverage', 'None', 'Up to 5x'],
+] as const
+
+function Versus() {
+  return (
+    <section aria-label="A new kind of market" className="reveal @container py-10 md:py-16">
+      <h2 className="font-display text-[length:clamp(48px,11cqi,132px)] font-extrabold uppercase leading-[0.86]">A new kind of <V>market.</V></h2>
+      <p className="mt-5 max-w-2xl text-[18px] leading-relaxed text-second md:text-[20px]">
+        Prediction markets ask who wins, then make you wait for the whistle. Momentum markets trade the game while it happens.
+      </p>
+      <div className="flat mt-8 overflow-hidden rounded-[24px] md:mt-10">
+        <div className="grid grid-cols-2 border-b border-line md:grid-cols-[0.8fr_1fr_1fr]">
+          <span className="hidden md:block" />
+          <p className="px-5 py-4 text-[13px] font-bold uppercase tracking-[0.14em] text-muted md:px-7 md:py-5">Outcome markets</p>
+          <p className="flex items-center gap-2 border-l border-line px-5 py-4 text-[13px] font-bold uppercase tracking-[0.14em] text-accent md:px-7 md:py-5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/momentum-icon.svg" alt="" width={18} height={18} className="rounded-[5px]" />Momentum markets
+          </p>
+        </div>
+        {VERSUS.map(([label, outcome, momentum], i) => (
+          <div key={label} className={clsx('grid grid-cols-2 md:grid-cols-[0.8fr_1fr_1fr]', i > 0 && 'border-t border-line')}>
+            <p className="col-span-2 px-5 pt-4 text-[13px] text-muted md:col-span-1 md:px-7 md:py-6 md:text-[16px]">{label}</p>
+            <p className="px-5 pb-4 pt-1.5 text-[17px] text-muted md:px-7 md:py-6 md:text-[22px]">{outcome}</p>
+            <p className="border-l border-line px-5 pb-4 pt-1.5 text-[17px] font-semibold text-ink md:px-7 md:py-6 md:text-[22px]">{momentum}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 const FEATURES = [
   { id: 'swing', kicker: 'Swing', title: <>Up or down. <V>Five minutes.</V></>, sub: 'Call where a team’s win chance goes next. Right call, and it pays the moment the window closes.', Demo: SwingDemo },
   { id: 'perps', kicker: 'Perps', title: <>Ride the <V>run.</V></>, sub: 'Go long or short a team’s win chance at up to 5x. Close whenever you like, no waiting for the whistle.', Demo: PerpsDemo },
@@ -466,7 +507,7 @@ export function Landing() {
     <div className="overflow-x-clip">
       <header className="fixed inset-x-0 top-0 z-30 border-b border-line/60 bg-page/80 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between px-5 md:px-8">
-          <a href="#top" aria-label="Momentum, back to the top"><Wordmark /></a>
+          <a href="#top" aria-label="Momentum Markets, back to the top"><Wordmark /></a>
           <a href={APP_URL} className="pill-accent flex h-10 items-center rounded-full px-5 text-[14px] font-semibold">Open app</a>
         </div>
       </header>
@@ -475,6 +516,7 @@ export function Landing() {
         <Hero />
 
         <div className="mx-auto max-w-[1280px] px-5 md:px-8">
+          <Versus />
           {FEATURES.map((f, i) => <Feature key={f.id} kicker={f.kicker} title={f.title} sub={f.sub} Demo={f.Demo} flip={i % 2 === 1} />)}
 
           <section aria-label="Where the price comes from" className="reveal mt-6 border-y border-line py-10 text-center md:mt-10 md:py-12">
@@ -485,7 +527,7 @@ export function Landing() {
               ))}
             </p>
             <p className="mx-auto mt-5 max-w-2xl text-[22px] font-semibold leading-snug md:text-[30px]">Every price is the middle of World, Polymarket and Kalshi.</p>
-            <p className="mt-2 text-[16px] text-muted md:text-[18px]">So no one venue can move your market.</p>
+            <p className="mt-2 text-[16px] text-muted md:text-[18px]">Built on the outcome markets, so no one venue can move yours.</p>
           </section>
 
           <section className="grid items-center gap-6 py-12 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] md:py-16">
@@ -493,7 +535,7 @@ export function Landing() {
               <h2 className="whitespace-nowrap font-display text-[length:clamp(40px,11.4cqi,120px)] font-extrabold uppercase leading-[0.9]">
                 Trade the <span className="momentum-word">momentum</span>
               </h2>
-              <p className="mt-5 max-w-lg text-[18px] leading-relaxed text-second md:text-[20px]">Every NFL and Premier League game, live, from kickoff to the final whistle.</p>
+              <p className="mt-5 max-w-lg text-[18px] leading-relaxed text-second md:text-[20px]">Momentum markets on every NFL and Premier League game, from kickoff to the final whistle.</p>
               <ul className="mt-6 flex flex-wrap gap-2 text-[13px] font-medium text-second">
                 {['Up or Down every 5 min', 'Long or short at 5x', 'NFL and Premier League'].map((t) => (
                   <li key={t} className="rounded-full bg-tint/[0.05] px-3 py-1.5 ring-1 ring-tint/10">{t}</li>

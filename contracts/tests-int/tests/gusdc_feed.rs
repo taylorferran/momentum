@@ -114,3 +114,29 @@ fn feed_publish_play_finalize() {
     let i = env.publish_ix(500_000, T0 + 1_000);
     assert!(env.fail(&[i], &[&o]).contains("Final"));
 }
+
+#[test]
+fn feed_share_settles_at_half_on_a_draw() {
+    let mut env = Env::new();
+    let o = env.oracle.insecure_clone();
+    let game = "epl-2026-12-06-che-liv";
+
+    // A result settles at 0 or 100% only, the draw included.
+    env.feed = env.create_feed(game, 2);
+    let i = env.finalize_ix(500_000);
+    assert!(env.fail(&[i], &[&o]).contains("BadPrice"));
+
+    // The share (outcome 3) also settles at 50% on a draw, and at nothing else in between.
+    env.feed = env.create_feed(game, feed::OUTCOME_SHARE);
+    assert_eq!(env.feed_state().outcome, feed::OUTCOME_SHARE);
+    let i = env.finalize_ix(400_000);
+    assert!(env.fail(&[i], &[&o]).contains("BadPrice"));
+    env.finalize(500_000);
+    let f = env.feed_state();
+    assert_eq!((f.status, f.final_ppm, f.price_ppm, f.twap_ppm), (feed::STATUS_FINAL, 500_000, 500_000, 500_000));
+
+    // There is no outcome after the share.
+    let (_, i) = env.create_feed_ix(game, 4);
+    let admin = env.admin.insecure_clone();
+    assert!(env.fail(&[i], &[&admin]).contains("BadOutcome"));
+}

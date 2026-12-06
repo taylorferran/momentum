@@ -46,8 +46,8 @@ export function TopBar() {
   return (
     <header className="site-top sticky top-0 z-40 border-b border-line/60 bg-page/80 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-6 px-4 md:px-8">
-        <Link href="/" aria-label="Momentum, all markets" className="flex min-h-11 items-center gap-2">
-          <Wordmark />
+        <Link href="/" aria-label="Momentum Markets, all markets" className="flex min-h-11 items-center gap-2">
+          <Wordmark short />
         </Link>
         <nav aria-label="Main" className="hidden items-center gap-5 md:flex">
           <NavLink href="/" on={path === '/' || !!path?.startsWith('/game/')}>Markets</NavLink>
@@ -226,7 +226,7 @@ export function WalletPicker({ onClose, paste }: { onClose: () => void; paste?: 
       {wallets.length === 0 && (
         <div className="mt-2">
           <a href={SOLFLARE_URL} target="_blank" rel="noopener noreferrer" className="pill-accent flex h-14 w-full items-center justify-center rounded-[14px] text-[15px] font-medium">Get Solflare</a>
-          <p className="mt-2 text-sm text-muted">Momentum signs in with Solflare. Install it, then reload this page.</p>
+          <p className="mt-2 text-sm text-muted">Momentum Markets signs in with Solflare. Install it, then reload this page.</p>
         </div>
       )}
       {error && <p role="alert" className="mt-3 text-sm text-second">{error}</p>}

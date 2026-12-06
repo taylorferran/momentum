@@ -235,7 +235,7 @@ impl Env {
 
     // ----- Feed -----
 
-    pub fn create_feed(&mut self, game: &str, outcome: u8) -> Pubkey {
+    pub fn create_feed_ix(&self, game: &str, outcome: u8) -> (Pubkey, Instruction) {
         let h = feed::game_hash(game);
         let key = pda(&[b"feed", &h, &[outcome]], &feed::ID);
         let i = ix(
@@ -248,6 +248,11 @@ impl Env {
             },
             feed::instruction::CreateFeed { game_hash: h, outcome, game_id: game.to_string() },
         );
+        (key, i)
+    }
+
+    pub fn create_feed(&mut self, game: &str, outcome: u8) -> Pubkey {
+        let (key, i) = self.create_feed_ix(game, outcome);
         self.ok(&[i], &[]);
         key
     }
@@ -272,8 +277,12 @@ impl Env {
         self.ok(&[i], &[&o]);
     }
 
+    pub fn finalize_ix(&self, final_ppm: u32) -> Instruction {
+        ix(feed::ID, self.oracle_accounts(), feed::instruction::Finalize { final_ppm })
+    }
+
     pub fn finalize(&mut self, final_ppm: u32) {
-        let i = ix(feed::ID, self.oracle_accounts(), feed::instruction::Finalize { final_ppm });
+        let i = self.finalize_ix(final_ppm);
         let o = self.oracle.insecure_clone();
         self.ok(&[i], &[&o]);
     }

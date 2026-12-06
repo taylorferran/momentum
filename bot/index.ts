@@ -10,8 +10,12 @@
 //   pnpm chain:setup    once
 //   pnpm bot            then keep it running (status on http://localhost:3101)
 //
+// Each game has a Feed per result (Perps trades those) and one for the share, the
+// game's one number (lib/sim/feed.ts). Swing windows open on the share; windows
+// already open on a result are still resolved and paid out.
+//
 // Env: BOT_GAMES (comma-separated game ids; default: live games and those starting
-// within BOT_LEAD_MIN, at most BOT_MAX_GAMES), SWING_RESULTS (default home,away,draw),
+// within BOT_LEAD_MIN, at most BOT_MAX_GAMES), SWING_RESULTS (default share),
 // SWING_LEAD_MIN (Swing windows from this long before kickoff, default 15),
 // BOT_TICK_MS, BOT_LIFESPAN_SLOTS, BOT_PORT (0 for none), DEVNET_RPC_URL.
 
@@ -28,6 +32,7 @@ import {
   type ChainGame, type PerpsSide, type SwingWindow,
 } from '../lib/chain/game'
 import { feeds, results as resultsOf, sigma as sigmaOf, type Feed, type FeedSet, type Result } from '../lib/sim/feed'
+import { feedOf } from '../lib/sim/exchange'
 import { perpsSpline, swingQuote, capFor, HOUSE } from '../lib/sim/house'
 import { maxLeverage } from '../lib/sim/exchange'
 import { joinSeries, valueAt } from '../lib/model/series'
@@ -37,11 +42,11 @@ const rpc = new Rpc(endpoints(process.env.DEVNET_RPC_URL, [DEVNET_RPC, DEVNET_RP
 const LEAD_MIN = Number(process.env.BOT_LEAD_MIN ?? 120)
 const MAX_GAMES = Number(process.env.BOT_MAX_GAMES ?? 3)
 const ONLY = process.env.BOT_GAMES?.split(',').map((s) => s.trim()).filter(Boolean) ?? null
-const SWING_RESULTS = new Set((process.env.SWING_RESULTS ?? 'home,away,draw').split(','))
+const SWING_RESULTS = new Set((process.env.SWING_RESULTS ?? 'share').split(','))
 /**
  * Swing windows open from this many minutes before kickoff. Each window costs
- * the keeper about 0.034 SOL of rent (its book, mints and vaults), so a window
- * every 5 minutes for every result adds up: about 1.2 SOL an hour for a soccer game.
+ * the keeper about 0.034 SOL of rent (its book, mints and vaults): a window every
+ * 5 minutes on the share is about 0.4 SOL an hour a game.
  */
 const SWING_LEAD_MIN = Number(process.env.SWING_LEAD_MIN ?? 15)
 const SOL = 1_000_000_000n
@@ -171,7 +176,7 @@ async function tickGame(c: Ctx, hub: InstanceType<typeof import('../lib/server/l
   const x = gameFeeds(hub, w.id, t)
   if (!x) return
   const { g, fs } = x
-  const results = resultsOf(g)
+  const results: Result[] = [...resultsOf(g), 'share']
   let cg = await readGame(rpc, w.id, results, c.house.address, t)
 
   // Keeper: Feeds, Perps markets and the house's splines, once.
@@ -180,7 +185,7 @@ async function tickGame(c: Ctx, hub: InstanceType<typeof import('../lib/server/l
   // Oracle.
   const oracleIxs: Instruction[] = []
   for (const side of cg.sides) {
-    const f = fs.feeds.find((y) => y.result === side.addrs.result)
+    const f = feedOf(fs, side.addrs.result)
     if (f && side.feed) oracleIxs.push(...(await oracleFor(c, w, side, f, fs, t)))
   }
   await tx(`oracle ${w.id}`, oracleIxs, c.oracle, [], true)
@@ -189,22 +194,23 @@ async function tickGame(c: Ctx, hub: InstanceType<typeof import('../lib/server/l
   // House: Perps splines.
   const splineIxs: Instruction[] = []
   for (const side of cg.sides) {
-    const f = fs.feeds.find((y) => y.result === side.addrs.result)
+    const f = feedOf(fs, side.addrs.result)
     if (f) splineIxs.push(...(await houseSpline(c, w, side, f, fs, t)))
   }
   await tx(`house spline ${w.id}`, splineIxs, c.house, [], true)
 
   // Swing: windows, prices to beat, results, the house's quotes and collecting.
+  // New windows only where SWING_RESULTS says; any already open are still seen through.
   for (const side of cg.sides) {
-    const f = fs.feeds.find((y) => y.result === side.addrs.result)
-    if (!f || !SWING_RESULTS.has(side.addrs.result)) continue
-    await swingFor(c, w, g, cg, side, f, t)
+    const f = feedOf(fs, side.addrs.result)
+    if (!f) continue
+    await swingFor(c, w, g, cg, side, f, t, SWING_RESULTS.has(side.addrs.result))
   }
 
   w.cg = cg
   status.games = { ...(status.games as object), [w.id]: {
     status: g.status, at: new Date().toISOString(),
-    feeds: cg.sides.map((s) => ({ result: s.addrs.result, feed: s.addrs.feed, onChain: s.feed ? FEED_STATUS[s.feed.status] : 'missing', price: s.feed ? s.feed.price_ppm / 1e6 : null, sim: fs.feeds.find((y) => y.result === s.addrs.result)?.status, market: s.addrs.market })),
+    feeds: cg.sides.map((s) => ({ result: s.addrs.result, feed: s.addrs.feed, onChain: s.feed ? FEED_STATUS[s.feed.status] : 'missing', price: s.feed ? s.feed.price_ppm / 1e6 : null, sim: feedOf(fs, s.addrs.result)?.status, market: s.addrs.result === 'share' ? null : s.addrs.market })),
     windows: cg.windows.filter((y) => y.market).map((y) => ({ result: y.result, start: y.addrs.start, status: y.market!.status })),
   } }
 }
@@ -219,6 +225,8 @@ async function ensureMarkets(c: Ctx, w: Watched, cg: ChainGame): Promise<boolean
       log(`feed ${w.id} ${r} ${side.addrs.feed}`)
       continue
     }
+    // The share is Swing's: a Feed and no Perps market.
+    if (r === 'share') continue
     if (!side.market) {
       const book = await freshKey()
       const rent = await rpc.rent(UNITS.perpsBookLen)
@@ -311,7 +319,7 @@ async function houseSpline(c: Ctx, w: Watched, side: PerpsSide, f: Feed, fs: Fee
   }, { mid_ticks: mid, bids: regions(sp.bids), asks: regions(sp.asks) })]
 }
 
-async function swingFor(c: Ctx, w: Watched, g: Game, cg: ChainGame, side: PerpsSide, f: Feed, t: number) {
+async function swingFor(c: Ctx, w: Watched, g: Game, cg: ChainGame, side: PerpsSide, f: Feed, t: number, open: boolean) {
   const r = side.addrs.result
   const mine = cg.windows.filter((y) => y.result === r)
   const cur = windowStart(t)
@@ -320,7 +328,7 @@ async function swingFor(c: Ctx, w: Watched, g: Game, cg: ChainGame, side: PerpsS
   // The next window, made before it starts (the program wants start_ts in the future).
   const nextW = mine.find((y) => y.addrs.start === cur + WINDOW_S)
   const soon = g.status === 'live' || (g.status === 'scheduled' && Date.parse(g.startsAt) / 1000 - t < SWING_LEAD_MIN * 60)
-  if (nextW && !nextW.market && live && soon && cur + WINDOW_S - t > 5) {
+  if (open && nextW && !nextW.market && live && soon && cur + WINDOW_S - t > 5) {
     const book = await freshKey()
     const rent = await rpc.rent(UNITS.swingBookLen)
     const { GUSDC_MINT } = await import('../lib/chain/programs')
@@ -417,8 +425,8 @@ async function keeperPass(c: Ctx, watched: Map<string, Watched>, funding: boolea
     const cg = w.cg
     if (!cg) continue
     sides.push(...cg.sides.filter((s) => s.market))
-    // Settled once every market of the game is.
-    w.settled = cg.sides.every((s) => s.market?.status === 2)
+    // Settled once every Perps market of the game is (the share has none).
+    w.settled = cg.sides.filter((s) => s.addrs.result !== 'share').every((s) => s.market?.status === 2)
   }
   if (!sides.length) return
   const byMarket = new Map(sides.map((s) => [s.addrs.market as string, s]))

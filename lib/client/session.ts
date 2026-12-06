@@ -73,7 +73,7 @@ export async function supported(): Promise<boolean> {
 
 export function grantText(wallet: string, key: string, expires: number, l: Limits): string {
   return [
-    'Momentum one-tap trading',
+    'Momentum Markets one-tap trading',
     '',
     `Wallet: ${wallet}`,
     `Session key: ${key}`,

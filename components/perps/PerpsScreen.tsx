@@ -1,13 +1,20 @@
 'use client'
 
-// Perps on win chance, laid out the way Phoenix lays out a market: the market
-// bar, the chart, the book and the order form side by side, positions under
-// them. Momentum's own pieces sit in the same places: event triggers in the
-// order form, the scenario ticket under it, the goal guard on the market bar,
-// the venues behind the index, and Lock profit beside your positions.
+// Perps on win chance, in two layouts.
+//
+// Basic (the default): Up or Down, an amount and a leverage, and when to go in
+// (now, or when a team scores). The ticket says in dollars what each cent is
+// worth, where the position is closed out, and what each team scoring next does
+// to it. Your trades, Lock profit and the venues sit under the chart.
+//
+// Pro: laid out the way Phoenix lays out a market: the market bar, the chart,
+// the book and the order form side by side, positions under them. Momentum's
+// own pieces sit in the same places: event triggers in the order form, the
+// scenario ticket under it, the goal guard on the market bar, the venues behind
+// the index, and Lock profit beside your positions.
 
 import clsx from 'clsx'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { cents } from '@/lib/model/format'
 import type { FeedEvent } from '@/lib/model/types'
 import { scenarios, type Prices } from '@/lib/model/scenario'
@@ -19,19 +26,271 @@ import type { Feed, Result } from '@/lib/sim/feed'
 import { LineChart, type Level, type Pin } from '../screens/charts'
 import { useGame } from '../screens/data'
 import { useExchange } from '../trade/exchange'
-import { AccountCard, clock, FeedBadge, GameBar, ResultPicker, Toast, usePicked, VenueStrip } from '../trade/parts'
+import { AccountCard, Choice, clock, FeedBadge, GameBar, ResultPicker, textAction, Toast, usePicked, VenueStrip } from '../trade/parts'
 import { LockProfit } from '../trade/LockProfit'
 
 const c1 = (p: number | null | undefined) => (p === null || p === undefined ? '-' : `${(p * 100).toFixed(1)}¢`)
 const n2 = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 })
 
-export function PerpsScreen() {
+type Mode = 'basic' | 'pro'
+const MODE_KEY = 'gameday_perps_mode'
+
+export function PerpsScreen({ start = 'basic' }: { start?: Mode }) {
   const feed = usePicked()
-  const [price, setPrice] = useState<number | null>(null)
+  const [mode, setModeState] = useState<Mode>(start)
+  useEffect(() => {
+    try { const m = localStorage.getItem(MODE_KEY); if (m === 'basic' || m === 'pro') setModeState(m) } catch { /* private mode */ }
+  }, [])
+  const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem(MODE_KEY, m) } catch { /* private mode */ } }
   return (
     <div>
       <GameBar />
       <Toast />
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <ResultPicker />
+        <Choice label="Layout" value={mode} onChange={setMode} options={[['basic', 'Basic'], ['pro', 'Pro']]} />
+      </div>
+      {mode === 'basic' ? <Basic feed={feed} /> : <Pro feed={feed} />}
+    </div>
+  )
+}
+
+// --- Basic -------------------------------------------------------------------------
+
+function Basic({ feed }: { feed: Feed }) {
+  return (
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="min-w-0 lg:col-start-1 lg:row-start-1"><Chart feed={feed} /></div>
+      <aside className="space-y-4 lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <Ticket feed={feed} />
+        <AccountCard />
+      </aside>
+      <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2">
+        <YourTrades />
+        <LockProfit />
+        <VenueStrip feed={feed} />
+      </div>
+    </div>
+  )
+}
+
+/** The position after an order of `signed` contracts at `price`, as the program would hold it. */
+function positionAfter(held: Position | undefined, r: Result, signed: number, price: number, now: number): Position {
+  const next = (held?.size ?? 0) + signed
+  const entry = !held ? price
+    : Math.sign(signed) === Math.sign(held.size) ? (held.entry * Math.abs(held.size) + price * Math.abs(signed)) / Math.abs(next)
+      : Math.sign(next) !== Math.sign(held.size) ? price : held.entry
+  return { result: r, size: next, entry, funding: 0, tp: null, sl: null, opened: now }
+}
+
+const STAKES = [10, 25, 50, 100] as const
+const LEVERAGE = [1, 2, 3, 5] as const
+type When = 'now' | 'home' | 'away'
+
+function Ticket({ feed }: { feed: Feed }) {
+  const x = useExchange()
+  const { game: g } = useGame()
+  const [side, setSide] = useState<'long' | 'short'>('long')
+  const [amount, setAmount] = useState('25')
+  const [lev, setLev] = useState<(typeof LEVERAGE)[number]>(3)
+  const [when, setWhen] = useState<When>('now')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const buy = side === 'long'
+  const book = x.book(feed.result)
+  const levels = buy ? book.asks : book.bids
+  const ref = levels[0]?.price ?? feed.price
+  const stake = Number(amount) || 0
+  const size = ref ? Math.floor((stake * lev) / Math.max(ref, 0.01)) : 0
+  const w = walk(levels, size)
+  const fill = when === 'now' && w.filled ? w.avg : ref ?? 0
+  const notional = size * fill
+  const fee = notional * TAKER
+  const margin = notional / maxLeverage(size)
+  const held = x.acct.cross.find((p) => p.result === feed.result)
+  const after = size ? positionAfter(held, feed.result, buy ? size : -size, fill, x.fs.now) : undefined
+  const liq = after ? liquidationPrice({ ...x.acct, cash: x.acct.cash - fee }, x.fs, feed.result, after) : null
+  const lossAtLiq = after && liq !== null ? Math.abs(after.size * (liq - after.entry)) : null
+  const settled = feed.status === 'final'
+  const closed = when === 'now' && (book.paused || settled)
+  const who = (s: 'home' | 'away') => g[s].short
+
+  const submit = async () => {
+    setBusy(true); setError(null)
+    let r: { ok: boolean; message: string }
+    if (when === 'now') {
+      r = await x.act(`${side} ${size} ${feed.short} market`, margin + fee, { kind: 'perp', order: {
+        result: feed.result, side: buy ? 'buy' : 'sell', size, type: 'market', reduceOnly: false, postOnly: false, via: 'wallet',
+      } })
+    } else {
+      const t = { result: feed.result, on: { kind: when === 'home' ? 'homeScores' : 'awayScores' } as TriggerOn, do: { kind: 'open' as const, side, size }, slippage: 0.05 }
+      r = await x.act(triggerText(t, { home: who('home'), away: who('away') }, feed.short), margin, { kind: 'trigger', ...t })
+    }
+    setBusy(false)
+    if (!r.ok) setError(r.message)
+  }
+
+  return (
+    <section aria-label="Trade" className="puff rounded-[24px] p-5">
+      <p className="text-[13px] text-muted">Where is {feed.label.toLowerCase()} heading?</p>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        {(['long', 'short'] as const).map((s) => {
+          const on = side === s
+          return (
+            <button key={s} type="button" onClick={() => setSide(s)} aria-pressed={on}
+              className={clsx('flex h-[72px] flex-col items-start justify-center rounded-[16px] px-4 text-left transition-colors',
+                on ? (s === 'long' ? 'pill-yes' : 'pill-no') : s === 'long' ? 'bg-up/[0.08] text-up hover:bg-up/[0.12]' : 'bg-down/[0.08] text-down hover:bg-down/[0.12]')}>
+              <span className="text-[18px] font-semibold">{s === 'long' ? '▲ Up' : '▼ Down'}</span>
+              <span className={clsx('text-[13px]', on ? 'opacity-80' : 'opacity-70')}>{s === 'long' ? 'Long: gain as it rises' : 'Short: gain as it falls'}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      <label htmlFor="perp-amount" className="mt-5 block text-[13px] text-muted">Amount</label>
+      <div className="mt-1 flex items-baseline border-b border-line pb-1 transition-colors focus-within:border-second">
+        <span className="text-[30px] font-medium text-dim">$</span>
+        <input id="perp-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))}
+          className="h-12 min-w-0 flex-1 bg-transparent px-1 text-[30px] font-medium tabular-nums outline-none" />
+      </div>
+      <Choice className="mt-3" label="Amount" size="sm" value={STAKES.find((n) => n === stake) ?? null} onChange={(n) => setAmount(String(n))}
+        options={STAKES.map((n) => [n, `$${n}`] as const)} />
+
+      <div className="mt-5 flex items-end justify-between gap-4">
+        <p className="pb-1.5 text-[13px] text-muted">Leverage</p>
+        <Choice label="Leverage" value={lev} onChange={setLev} options={LEVERAGE.map((n) => [n, `${n}x`] as const)} />
+      </div>
+      <div className="mt-3 flex items-end justify-between gap-4">
+        <p className="pb-1.5 text-[13px] text-muted">Go in</p>
+        <Choice label="When to go in" size="sm" value={when} onChange={setWhen}
+          options={[['now', 'Now'], ['home', `If ${who('home')} score`], ['away', `If ${who('away')} score`]]} />
+      </div>
+
+      {size > 0 && ref !== null && (
+        <dl className="mt-5 space-y-1.5 text-[14px]">
+          <Row k="You’re trading">{money(notional)} <span className="text-muted">· {n2(size)} at {c1(fill)}{when !== 'now' ? ' now' : ''}</span></Row>
+          <Row k="Each 1¢ it moves">{money(size * 0.01)}</Row>
+          <Row k="Closed out at">{liq === null ? <span className="text-muted">Out of reach</span> : <span className="text-down">{c1(liq)}, losing about {money(lossAtLiq ?? 0)}</span>}</Row>
+          <Row k="Fee">{money(fee)}</Row>
+        </dl>
+      )}
+      {when === 'now'
+        ? size > 0 && <Scenario feed={feed} delta={buy ? size : -size} entry={fill} />
+        : <p className="mt-4 text-[13px] leading-snug text-muted">Waits for {who(when)} to score, then goes in at the first price after the play, once the venues agree on it. Only scores from now on count. Cancel it any time under Your trades.</p>}
+
+      {closed && <p role="status" className="mt-4 text-[14px] leading-snug text-warn">{settled ? 'This market has settled.' : feed.reason ?? 'Trading is paused.'}</p>}
+      {error && <p role="alert" className="mt-3 text-[14px] text-down">{error}</p>}
+      <button type="button" disabled={busy || size <= 0 || closed || settled} onClick={() => void submit()}
+        className={clsx('mt-4 h-14 w-full rounded-[14px] text-[17px] font-semibold disabled:opacity-50', when !== 'now' ? 'pill-accent' : buy ? 'pill-yes' : 'pill-no')}>
+        {busy ? (x.session ? 'Signing' : 'Check Solflare')
+          : !x.wallet ? 'Connect Solflare'
+            : when === 'now' ? `Go ${buy ? 'Up' : 'Down'} · ${money(stake)} at ${lev}x`
+              : `Go ${buy ? 'Up' : 'Down'} if ${who(when)} score`}
+      </button>
+      <p className="mt-2 text-center text-[12px] text-dim">{x.session ? 'One-tap is on: no popup.' : 'Solflare asks to approve each order. One-tap skips that.'}</p>
+
+      <details className="group mt-4 border-t border-line pt-3">
+        <summary className="cursor-pointer list-none text-[13px] font-medium text-second marker:hidden hover:text-ink">
+          How Perps work <span className="text-dim group-open:hidden">+</span>
+        </summary>
+        <ul className="mt-2 space-y-1.5 text-[13px] leading-snug text-muted">
+          <li>You trade {feed.label.toLowerCase()} as a price from 0 to 100¢: the middle of Polymarket, Kalshi and World.</li>
+          <li>Up gains as it rises, Down gains as it falls. Leverage multiplies both the gain and the loss, up to 5x.</li>
+          <li>Close whenever you like. Whatever is still open at full time settles at 100¢ if it happened and 0 if not.</li>
+          <li>If the price runs too far against you, the position is closed out. Nobody is closed out in the seconds after a score: trading waits until the venues agree.</li>
+        </ul>
+      </details>
+    </section>
+  )
+}
+
+/** The account's positions, armed plays and locks, in words, with Close and Cancel. */
+function YourTrades() {
+  const x = useExchange()
+  const { game: g } = useGame()
+  const names = { home: g.home.short, away: g.away.short }
+  const empty = !x.acct.cross.length && !x.acct.isolated.length && !x.acct.triggers.length
+  return (
+    <section aria-label="Your trades" className="puff rounded-[24px] p-5">
+      <h2 className="text-[17px] font-medium">Your trades</h2>
+      {empty ? <p className="mt-2 text-[14px] text-muted">Nothing open yet. Pick Up or Down and an amount to start.</p> : (
+        <ul className="mt-1 divide-y divide-line">
+          {x.acct.cross.map((p) => <PositionRow key={p.result} p={p} />)}
+          {x.acct.isolated.map((i) => {
+            const ih = isoHealth(i, x.fs)
+            return (
+              <li key={i.id} className="flex items-center justify-between gap-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-medium">{label(x, i.result)} · <span className={i.size > 0 ? 'text-up' : 'text-down'}>{i.size > 0 ? 'Up' : 'Down'}</span> <span className="text-[13px] font-normal text-accent">{i.label}</span></p>
+                  <p className="text-[13px] text-muted tabular-nums">{n2(Math.abs(i.size))} from {c1(i.entry)}{i.covered ? ' · can’t be closed out' : ''}</p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className={clsx('text-[17px] font-medium tabular-nums', ih.upnl >= 0 ? 'text-up' : 'text-down')}>{money(ih.upnl, true)}</p>
+                  <button type="button" onClick={() => void x.act(`close ${i.id}`, 0, { kind: 'closeIso', id: i.id })} className={textAction}>Close</button>
+                </div>
+              </li>
+            )
+          })}
+          {x.acct.triggers.map((t) => (
+            <li key={t.id} className="flex items-center justify-between gap-4 py-3">
+              <div className="min-w-0">
+                <p className="text-[15px]">{triggerText(t, names, label(x, t.result))}</p>
+                <p className={clsx('text-[13px]', t.waiting ? 'text-warn' : 'text-muted')}>{t.waiting ? 'Fired: waiting for the venues to agree on a price' : 'Waiting for the play'}</p>
+              </div>
+              <button type="button" onClick={() => void x.act(`cancel ${t.id}`, 0, { kind: 'cancelTrigger', id: t.id })} className={textAction}>Cancel</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+/** The team whose score hurts this position, if one does: the other side for a long, this side for a short. None for the draw. */
+function hurtBy(r: Result, long: boolean): 'home' | 'away' | null {
+  if (r === 'draw' || r === 'share') return null
+  return long ? (r === 'home' ? 'away' : 'home') : r
+}
+
+function PositionRow({ p }: { p: Position }) {
+  const x = useExchange()
+  const { game: g } = useGame()
+  const [busy, setBusy] = useState(false)
+  const m = markOf(x.fs, p.result) ?? p.entry
+  const pnl = p.size * (m - p.entry)
+  const liq = liquidationPrice(x.acct, x.fs, p.result)
+  const hurt = hurtBy(p.result, p.size > 0)
+  const guarded = x.acct.triggers.some((t) => t.result === p.result && t.do.kind === 'close')
+  const run = async (f: () => Promise<unknown>) => { setBusy(true); await f(); setBusy(false) }
+  return (
+    <li className="flex items-center justify-between gap-4 py-3">
+      <div className="min-w-0">
+        <p className="truncate text-[15px] font-medium">{label(x, p.result)} · <span className={p.size > 0 ? 'text-up' : 'text-down'}>{p.size > 0 ? 'Up' : 'Down'}</span></p>
+        <p className="text-[13px] text-muted tabular-nums">{n2(Math.abs(p.size))} from {c1(p.entry)} · now {c1(m)}{liq !== null ? ` · closed out at ${c1(liq)}` : ''}</p>
+        {hurt && !guarded && (
+          <button type="button" disabled={busy} className={clsx(textAction, 'mt-1')}
+            onClick={() => void run(() => x.act(`guard ${p.result}`, 0, { kind: 'trigger', result: p.result, on: { kind: hurt === 'home' ? 'homeScores' : 'awayScores' }, do: { kind: 'close' }, slippage: 0.05 }))}>
+            Close it if {g[hurt].short} score
+          </button>
+        )}
+      </div>
+      <div className="shrink-0 text-right">
+        <p className={clsx('text-[17px] font-medium tabular-nums', pnl >= 0 ? 'text-up' : 'text-down')}>{money(pnl, true)}</p>
+        <button type="button" disabled={busy} onClick={() => void run(() => x.act(`close 1 ${p.result}`, 0, { kind: 'close', result: p.result, share: 1 }))} className={textAction}>Close</button>
+      </div>
+    </li>
+  )
+}
+
+const label = (x: ReturnType<typeof useExchange>, r: Result) => x.fs.feeds.find((f) => f.result === r)?.label ?? r
+
+// --- Pro ---------------------------------------------------------------------------
+
+function Pro({ feed }: { feed: Feed }) {
+  const [price, setPrice] = useState<number | null>(null)
+  return (
+    <div>
       <MarketBar feed={feed} />
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_260px_340px]">
         <div className="min-w-0 space-y-4">
@@ -70,7 +329,6 @@ function MarketBar({ feed }: { feed: Feed }) {
   const oi = x.acct.cross.filter((p) => p.result === feed.result).reduce((s, p) => s + Math.abs(p.size), 0)
   return (
     <section aria-label="Market" className="puff flex flex-wrap items-center gap-x-6 gap-y-3 rounded-[24px] px-5 py-4">
-      <ResultPicker />
       <div className="flex items-baseline gap-2">
         <span className="text-[28px] font-medium tracking-tight tabular-nums">{c1(markOf(x.fs, feed.result))}</span>
         {change !== null && <span className={clsx('text-[14px] font-medium tabular-nums', change >= 0 ? 'text-up' : 'text-down')}>{change >= 0 ? '+' : ''}{(change * 100).toFixed(1)}¢</span>}
@@ -111,7 +369,7 @@ function Chart({ feed }: { feed: Feed }) {
   return (
     <section aria-label="Chart" className="puff rounded-[24px] p-4">
       <div className="mb-2 flex items-center justify-between">
-        <p className="text-[15px] font-medium">{feed.label}, index</p>
+        <p className="flex items-center gap-3 text-[15px] font-medium">{feed.label} <FeedBadge feed={feed} /></p>
         <p className="text-[12px] text-muted">{x.replay ? 'This replay' : 'Last hour'} · scoring plays pinned</p>
       </div>
       <LineChart pts={feed.line} fmt={(v) => c1(v)} pins={pins} levels={levels} className="h-[300px] md:h-[360px]" label={`${feed.label} index over time`} />
@@ -200,12 +458,7 @@ function OrderForm({ feed, price, setPrice }: { feed: Feed; price: number | null
   const fee = notional * (kind === 'limit' && postOnly ? MAKER : TAKER)
   const margin = notional / maxLeverage(size)
   const held = x.acct.cross.find((p) => p.result === feed.result)
-  const after: Position | undefined = size ? (() => {
-    const signed = buy ? size : -size
-    const next = (held?.size ?? 0) + signed
-    const entry = !held ? fillPrice : Math.sign(signed) === Math.sign(held.size) ? (held.entry * Math.abs(held.size) + fillPrice * size) / Math.abs(next) : Math.sign(next) !== Math.sign(held.size) ? fillPrice : held.entry
-    return { result: feed.result, size: next, entry, funding: 0, tp: null, sl: null, opened: x.fs.now }
-  })() : undefined
+  const after: Position | undefined = size ? positionAfter(held, feed.result, buy ? size : -size, fillPrice, x.fs.now) : undefined
   const liq = after ? liquidationPrice({ ...x.acct, cash: x.acct.cash - fee }, x.fs, feed.result, after) : null
   const slip = kind === 'market' && w.filled ? Math.abs(w.avg - (levels[0]?.price ?? w.avg)) : 0
 
@@ -243,7 +496,7 @@ function OrderForm({ feed, price, setPrice }: { feed: Feed; price: number | null
       <div role="tablist" aria-label="Order type" className="mt-3 flex gap-4 px-1">
         {([['market', 'Market'], ['limit', 'Limit'], ['event', 'On a play']] as const).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={kind === k} onClick={() => setKind(k)} className={clsx('h-8 text-[15px] font-medium', kind === k ? 'text-ink' : 'text-dim')}>
-            {label}{k === 'event' && <span className="ml-1 rounded bg-accent/10 px-1 text-[10px] font-semibold text-accent">NEW</span>}
+            {label}{k === 'event' && <span className="ml-1 align-top text-[10px] font-semibold text-accent">NEW</span>}
           </button>
         ))}
       </div>
@@ -255,9 +508,7 @@ function OrderForm({ feed, price, setPrice }: { feed: Feed; price: number | null
             {Object.entries(ON_LABEL).map(([k, v]) => <option key={k} value={k}>{k === 'homeScores' ? `${g.home.short} score` : k === 'awayScores' ? `${g.away.short} score` : v}</option>)}
           </select>
           {on === 'nextScoreBy' && (
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['home', 'away'] as const).map((s) => <button key={s} onClick={() => setNextBy(s)} aria-pressed={nextBy === s} className={clsx('h-9 rounded-[10px] text-[13px] font-medium', nextBy === s ? 'pill-on' : 'pill')}>{g[s].short}</button>)}
-            </div>
+            <Choice label="Next score by" size="sm" value={nextBy} onChange={setNextBy} options={[['home', g.home.short], ['away', g.away.short]]} />
           )}
           {on === 'scoreIs' && (
             <div className="flex items-center gap-2 text-[14px]">
@@ -269,10 +520,8 @@ function OrderForm({ feed, price, setPrice }: { feed: Feed; price: number | null
             </div>
           )}
           <p className="text-[12px] text-muted">Then</p>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button onClick={() => setAct('open')} aria-pressed={act === 'open'} className={clsx('h-9 rounded-[10px] text-[13px] font-medium capitalize', act === 'open' ? 'pill-on' : 'pill')}>{side} {feed.short}</button>
-            <button onClick={() => setAct('close')} aria-pressed={act === 'close'} className={clsx('h-9 rounded-[10px] text-[13px] font-medium', act === 'close' ? 'pill-on' : 'pill')}>Close my {feed.short}</button>
-          </div>
+          <Choice label="Then" size="sm" value={act} onChange={setAct}
+            options={[['open', <span key="o" className="capitalize">{side} {feed.short}</span>], ['close', `Close my ${feed.short}`]]} />
           <p className="text-[12px] leading-snug text-muted">Fills at the first Live price after the play (the goal guard waits for the venues to agree), within 5%. Only plays after you place it count.</p>
         </div>
       )}
@@ -352,7 +601,8 @@ function Scenario({ feed, delta, entry }: { feed: Feed; delta: number; entry: nu
   }, [x.fs.feeds, g.league])
   if (!now) return null
   const sc = scenarios(g, now)
-  if (!sc) return null
+  if (!sc || feed.result === 'share') return null
+  const result = feed.result
   const held = x.acct.cross.find((p) => p.result === feed.result)
   const size = (held?.size ?? 0) + delta
   const avg = held && Math.sign(delta) === Math.sign(held.size) ? (held.entry * Math.abs(held.size) + entry * Math.abs(delta)) / Math.abs(size) : held && Math.sign(size) === Math.sign(held.size) ? held.entry : entry
@@ -363,7 +613,7 @@ function Scenario({ feed, delta, entry }: { feed: Feed; delta: number; entry: nu
       <p className="text-[12px] font-medium text-second">If this happens next <span className="font-normal text-muted">(estimate{sc.assumed ? ', clock unknown' : ''})</span></p>
       <ul className="mt-2 space-y-1.5 text-[13px]">
         {sc.cases.map((cs) => {
-          const p = cs.prices[feed.result]
+          const p = cs.prices[result]
           const pnl = size * (p - avg)
           const liquidated = liq !== null && (size > 0 ? p <= liq : p >= liq)
           return (
@@ -389,8 +639,8 @@ function Health() {
     <section aria-label="Account health" className="flat rounded-[20px] p-4">
       <div className="flex items-center justify-between">
         <p className="text-[13px] text-muted">Cross account</p>
-        <span className={clsx('rounded-full px-2 py-0.5 text-[12px] font-semibold', h.tier === 0 ? 'bg-up/10 text-up' : h.tier <= 2 ? 'bg-warn/10 text-warn' : 'bg-down/10 text-down')}>
-          {TIER_LABEL[h.tier]}
+        <span className={clsx('inline-flex items-center gap-1.5 text-[13px] font-medium', h.tier === 0 ? 'text-up' : h.tier <= 2 ? 'text-warn' : 'text-down')}>
+          <span aria-hidden className={clsx('size-1.5 rounded-full', h.tier === 0 ? 'bg-up' : h.tier <= 2 ? 'bg-warn' : 'bg-down')} />{TIER_LABEL[h.tier]}
         </span>
       </div>
       <div className="mt-3 h-2 overflow-hidden rounded-full bg-tint/[0.08]" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Collateral against initial margin">
@@ -460,8 +710,8 @@ function Positions() {
               <td>{money(p.funding, true)}</td>
               <td>{edit === p.result ? <TpSl p={p} done={() => setEdit(null)} /> : <button onClick={() => setEdit(p.result)} className="text-accent">{p.tp || p.sl ? `${c1(p.tp)} / ${c1(p.sl)}` : 'Add'}</button>}</td>
               <td className="whitespace-nowrap text-right">
-                <button onClick={() => close(p.result, 0.5)} className="pill mr-1 h-8 rounded-full px-3 text-[12px] font-medium">50%</button>
-                <button onClick={() => close(p.result)} className="pill h-8 rounded-full px-3 text-[12px] font-medium">Close</button>
+                <button onClick={() => close(p.result, 0.5)} className={clsx(textAction, 'mr-4')}>Close 50%</button>
+                <button onClick={() => close(p.result)} className={textAction}>Close</button>
               </td>
             </tr>
           )
@@ -470,12 +720,12 @@ function Positions() {
           const ih = isoHealth(i, x.fs)
           return (
             <tr key={i.id}>
-              <td className="py-2.5 font-medium">{name(x, i.result)} <span className="rounded bg-accent/10 px-1 text-[11px] text-accent">{i.label}{i.covered ? ', covered' : ''}</span></td>
+              <td className="py-2.5 font-medium">{name(x, i.result)} <span className="text-[11px] text-accent">{i.label}{i.covered ? ', covered' : ''}</span></td>
               <td className={i.size > 0 ? 'text-up' : 'text-down'}>{i.size > 0 ? 'Long' : 'Short'} {n2(Math.abs(i.size))}</td>
               <td>{c1(i.entry)}</td><td>{c1(markOf(x.fs, i.result))}</td><td className="text-muted">{i.covered ? 'Never' : '-'}</td>
               <td className={ih.upnl >= 0 ? 'text-up' : 'text-down'}>{money(ih.upnl, true)}</td>
               <td>{money(i.funding, true)}</td><td className="text-muted">{money(i.collateral)} held</td>
-              <td className="text-right"><button onClick={() => void x.act(`close ${i.id}`, 0, { kind: 'closeIso', id: i.id })} className="pill h-8 rounded-full px-3 text-[12px] font-medium">Close</button></td>
+              <td className="text-right"><button onClick={() => void x.act(`close ${i.id}`, 0, { kind: 'closeIso', id: i.id })} className={textAction}>Close</button></td>
             </tr>
           )
         })}
@@ -508,7 +758,7 @@ function Orders() {
       {x.acct.orders.map((o) => (
         <li key={o.id} className="flex items-center justify-between py-2.5">
           <span><span className={o.side === 'buy' ? 'text-up' : 'text-down'}>{o.side === 'buy' ? 'Bid' : 'Offer'}</span> {n2(o.size)} {name(x, o.result)} at {c1(o.price)}{o.reduceOnly && <span className="text-muted"> · reduce only</span>}</span>
-          <button onClick={() => void x.act(`cancel ${o.id}`, 0, { kind: 'cancelOrder', id: o.id })} className="pill h-8 rounded-full px-3 text-[12px] font-medium">Cancel</button>
+          <button onClick={() => void x.act(`cancel ${o.id}`, 0, { kind: 'cancelOrder', id: o.id })} className={textAction}>Cancel</button>
         </li>
       ))}
     </ul>
@@ -524,9 +774,9 @@ function Triggers() {
       {x.acct.triggers.map((t) => (
         <li key={t.id} className="flex items-center justify-between gap-3 py-2.5">
           <span>{triggerText(t, { home: g.home.short, away: g.away.short }, name(x, t.result))}
-            <span className={clsx('ml-2 rounded px-1.5 py-0.5 text-[11px] font-medium', t.waiting ? 'bg-warn/10 text-warn' : 'bg-tint/[0.06] text-muted')}>{t.waiting ? 'Fired, waiting for a Live price' : 'Armed'}</span>
+            <span className={clsx('ml-2 text-[12px] font-medium', t.waiting ? 'text-warn' : 'text-muted')}>{t.waiting ? 'Fired, waiting for a Live price' : 'Armed'}</span>
           </span>
-          <button onClick={() => void x.act(`cancel ${t.id}`, 0, { kind: 'cancelTrigger', id: t.id })} className="pill h-8 shrink-0 rounded-full px-3 text-[12px] font-medium">Cancel</button>
+          <button onClick={() => void x.act(`cancel ${t.id}`, 0, { kind: 'cancelTrigger', id: t.id })} className={textAction}>Cancel</button>
         </li>
       ))}
     </ul>

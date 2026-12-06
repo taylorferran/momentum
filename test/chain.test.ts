@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { address, getAddressEncoder, type Address } from '@solana/kit'
 import { CODERS, GUSDC_MINT, pda, PDAS, PROGRAMS } from '../lib/chain/programs'
 import { decode, decodeBook, perpsLevels, type SplinesAcct, type TraderAcct } from '../lib/chain/accounts'
-import { chainAccount, chainBook, chainQuote, emptyLedger } from '../lib/chain/view'
+import { chainAccount, chainBook, chainFeeds, chainQuote, emptyLedger } from '../lib/chain/view'
 import type { ChainGame, PerpsSide } from '../lib/chain/game'
 import type { FeedSet } from '../lib/sim/feed'
 
@@ -111,7 +111,7 @@ test('chain state reads into the account the Perps and Swing screens draw', () =
     conditionals: [{ ...zeroCond, id: 3, active: true, market, trigger: 1, trigger_price_ppm: 700_000, reduce_only: true }, { ...zeroCond, id: 4, active: true, market, trigger: 3, buy: true, lots: 500n }, ...Array.from({ length: 6 }, () => zeroCond)],
   }))!
   const cg: ChainGame = { slot: 1, now: 1000, sides: [side], windows: [], holder: { wallet: A(1), usdc: 40, sol: 1, cross: { addr: A(1), acct: cross }, isolated: [] } }
-  const fs = { feeds: [], plays: [], playSeq: 0, now: 1000, twapS: 60, windowS: 300 } as FeedSet
+  const fs = { feeds: [], share: null as never, plays: [], playSeq: 0, now: 1000, twapS: 60, windowS: 300 } as FeedSet
   const a = chainAccount(cg, fs, emptyLedger())
   assert.equal(a.cash, 250)
   assert.equal(a.cross.length, 1)
@@ -128,4 +128,22 @@ test('chain state reads into the account the Perps and Swing screens draw', () =
   // A window that isn't on chain yet can't be bought.
   const q = chainQuote(cg, { fs, twap: () => null }, { key: 'home:900', result: 'home', start: 900, end: 1200 }, 0.002)
   assert.equal(q.paused, true)
+})
+
+test('the share’s Feed has no Perps market, still reads Live, and settles at 0.5 on a draw', async () => {
+  const id = 'epl-2026-12-06-che-liv'
+  assert.notEqual(await PDAS.feed(id, 3), await PDAS.feed(id, 2), 'the share is its own Feed')
+  const base = { result: 'share' as const, label: 'Chelsea v Liverpool', short: 'CHE', price: 0.4, twap: 0.4, spread: 0.01, venues: [], status: 'live' as const, reason: null, final: null, line: [] }
+  const fs = { feeds: [], share: base, plays: [], playSeq: 0, now: 1000, twapS: 60, windowS: 300 } as FeedSet
+  const side = (feed: object): PerpsSide => ({
+    addrs: { result: 'share', outcome: 3, feed: A(4), market: A(5), splines: A(0) }, feed: feed as never, market: null, book: null, splines: null,
+    levels: { bids: [], asks: [] }, makers: [], owners: new Map(),
+  })
+  const cg = (feed: object): ChainGame => ({ slot: 1, now: 1000, sides: [side(feed)], windows: [], holder: null })
+  const live = chainFeeds(fs, cg({ status: 0, price_ppm: 412_000, twap_ppm: 410_000, spread_ppm: 5_000, publish_ts: 900n, play_seq: 1, final_ppm: 0 })).share
+  assert.equal(live.status, 'live', 'no Perps market is needed')
+  assert.equal(live.price, 0.412)
+  const drawn = chainFeeds(fs, cg({ status: 2, price_ppm: 500_000, twap_ppm: 500_000, spread_ppm: 0, publish_ts: 900n, play_seq: 2, final_ppm: 500_000 })).share
+  assert.equal(drawn.final, 0.5)
+  assert.equal(drawn.price, 0.5)
 })

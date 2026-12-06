@@ -21,7 +21,9 @@ export function LockProfit() {
   const [share, setShare] = useState(100)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const e = useMemo(() => exposure(d.game, feed.result, d.positions, d.state.markets), [d.game, feed.result, d.positions, d.state.markets])
+  // Lock profit hedges one result; the picked feed is always one (the share is Swing's).
+  const result = feed.result === 'share' ? 'home' : feed.result
+  const e = useMemo(() => exposure(d.game, result, d.positions, d.state.markets), [d.game, result, d.positions, d.state.markets])
   const book = x.book(feed.result, Math.abs(e.net))
   const price = e.net > 0 ? book.bids[0]?.price : book.asks[0]?.price
   const l = price === undefined ? null : lock(e, price, share / 100)
@@ -84,7 +86,7 @@ export function LockProfit() {
               {l && (
                 <p className="mt-3 text-[12px] leading-snug text-muted">
                   Ties up {money(l.collateral)} in a covered isolated account until full time; it can’t be liquidated. Fees {money(l.fees)}.
-                  Winnings arrive in two places: the venue pays your bet, Momentum pays the hedge.
+                  Winnings arrive in two places: the venue pays your bet, Momentum Markets pays the hedge.
                   {feed.status === 'halted' && ' The Feed is halted right now, so this waits for a Live price.'}
                 </p>
               )}

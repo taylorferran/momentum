@@ -17,8 +17,8 @@ Deployed 2026-12-02 (about 23:45 UTC) from the source in this folder. **Initiali
 | Program | Program id | ProgramData | Size | Deploy slot | Deploy signature |
 |---|---|---|---|---|---|
 | `gusdc` | `84RWTE3Xw1a8LCrPwKzzbWAR4adJc6tKqw8uDRdFTRd5` | `DZVnXdxybCnSbyG5WeC9Lf5gTEsyXp5jmXV1AMgkaYzD` | 236,272 | 528833165 | `4ktfEkbZTKTFGX1btmv8JeByyodwx6y5SMZQzNMzZi71DM99NggBWKZbbsCkxW8RKiK368rze2YXwpt36hiv8zoJ` |
-| `feed` | `Pui25hqNnTZ8sdGA6GBw11665xsv5YSo9nWowdRJvoq` | `H7rUKRXpjeS8Mem86cLZ8aj9kuy8d7hsXsGR92FyXxF5` | 222,528 | 528833227 | `3NuoCTar2epuPiT6ssYSU4MJm7QidHvyZabnzGCEUeA6gtdTz5aUPSYQAsMa7GHQfX1s77GDBMVGFvYAFLQKRGDp` |
-| `swing` | `H7VW6T8jsuyPAbmxYUwvZ1KAkCGCg5qtDehuCQ2AsSPT` | `5nzzVTA4hmtWtJ4fxPLTwSzWmwcGH8fxBtCb92QH4SJb` | 515,680 | 528833126 | `3uYR3i3R45xMGjm2eRh92CGLmePneRcNegYzxJJyv5HKyVNCQ1uFRM1cox1CYesZv2tyQ1U1e1TUeCfa9NtGN46V` |
+| `feed` | `Pui25hqNnTZ8sdGA6GBw11665xsv5YSo9nWowdRJvoq` | `H7rUKRXpjeS8Mem86cLZ8aj9kuy8d7hsXsGR92FyXxF5` | 222,600 (upgraded 2026-12-05) | 528833227 | `3NuoCTar2epuPiT6ssYSU4MJm7QidHvyZabnzGCEUeA6gtdTz5aUPSYQAsMa7GHQfX1s77GDBMVGFvYAFLQKRGDp` |
+| `swing` | `H7VW6T8jsuyPAbmxYUwvZ1KAkCGCg5qtDehuCQ2AsSPT` | `5nzzVTA4hmtWtJ4fxPLTwSzWmwcGH8fxBtCb92QH4SJb` | 600,360 (upgraded 2026-12-06) | 528833126 | `3uYR3i3R45xMGjm2eRh92CGLmePneRcNegYzxJJyv5HKyVNCQ1uFRM1cox1CYesZv2tyQ1U1e1TUeCfa9NtGN46V` |
 | `perps` | `CCPm6x1yEfSi3GWrwXVJr81K68BdXoE7yh2b3hpVBgwg` | `BjBRUeCf2eXzcaiDoE1Wfy6FMcNtZjGm4Aw3R6eBdkAL` | 585,776 | 528833303 | `2iKwYfCkUViyjfSSwwmAAqntY4XL4mzxPTv1rBFy1kPGKjmScLBqEMW2Chv29TRixD8vXCworrE3r3PStpxqxVHz` |
 
 The program keypairs are `target/deploy/<program>-keypair.json` (gitignored; back them up). Upgrades need only the upgrade authority, not these.
@@ -30,8 +30,8 @@ The program keypairs are `target/deploy/<program>-keypair.json` (gitignored; bac
 | Program | SHA-256 of `target/deploy/<program>.so` |
 |---|---|
 | `gusdc` | `20a297933e3570824b0e2234a9d6f5a9d6f899caa0166fce1916832245e664e0` |
-| `feed` | `e289da05f71877e53ba14e3fc4773def0c697d63a7db7cb788719424116c2b1b` |
-| `swing` | `d587088014bd9c5f8fbe0997ba1f9fd6b223dde08c7fb9256c4c84652180e07d` |
+| `feed` | `afb25292287ac15088f093198b38dc8360f6fc586a209748273c761d52081265` (2026-12-05) |
+| `swing` | `f5a2a4685c147214e801ce0c35c690a404670fd3e4947cfa2c95f0cc52bad958` (2026-12-06) |
 | `perps` | `a4d096374612c15299fcddd79bcb444086eeab5843d324eb00fb66569eb1afc2` |
 
 ### Fixed addresses (derived, created on initialise)
@@ -116,3 +116,5 @@ A binary larger than the program account needs `solana program extend <program-i
 | 2026-12-02 | devnet | First deploy of `gusdc`, `feed`, `swing`, `perps` |
 | 2026-12-03 | devnet | Initialised: configs, gUSDC mint, bot keys, house and backstop traders and their funding |
 | 2026-12-03 | devnet | Upgrade (one account, gasless): `swing.place_order_acct` and `swing.settle`; `perps.create_isolated`, `deposit_to`, `swing_pay`, a `payer` on `create_trader`, and orders accepted from the owner as well as its `position_authority`; `gusdc.faucet` takes a `payer` and makes the token account. Programs extended first (`solana program extend`). Faucet set to 1,000 gUSDC a day; relayer key (Kora's fee payer, `4BaPFEgJ6iL6cu5UvAYa9Cg89ySZXGF7QAT29vCGbu9G`) funded with 2 SOL |
+| 2026-12-05 | devnet | Upgrade `feed` (the Momentum line): `create_feed` takes outcome 3, the share, and `finalize` lets only the share settle at 500_000 (a draw). Program account extended by the CLI to 222,600 bytes. Slot 529741484, signature `2TWkYUUH9r3gujUPPhMZ9RVtJsDxAjwmdLJbHTLVRrcJ9xvAAynpdkAWFENDUuYDfkWQmxBv4tkpEbHjmiFbQAJq`; the deployed bytes match `target/deploy/feed.so` (sha256 `afb25292…81265`). IDL unchanged but for one doc comment |
+| 2026-12-06 | devnet | Upgrade `swing` (a tie refunds both sides): `resolve` makes a window whose final TWAP is within `TIE_PPM` (500 ppm, 0.05 on the screen's 0 to 100 scale) of its price to beat 50/50 (`STATUS_HALF`, 50¢ a share either side) instead of Up. Program account extended by the CLI to 600,360 bytes. Slot 530053236, signature `2PSj6GDrVWhJeaPouX2bkRdgyLNmtJEyis3JuyJzMFAf7tCF8p6BWA5JByusW5wBx1tvyvUmr7XUcLPAqjaPQirH`; the deployed bytes match `target/deploy/swing.so` (sha256 `f5a2a468…bad958`). IDL unchanged but for one doc comment. Windows resolved before this slot keep the old rule |

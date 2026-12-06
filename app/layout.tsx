@@ -16,8 +16,8 @@ const shoulders = localFont({
 })
 
 export const metadata: Metadata = {
-  title: { default: 'Momentum: Trade the momentum', template: '%s | Momentum' },
-  description: 'Five-minute Up or Down and perps up to 5x on a team’s win chance, priced by World, Polymarket and Kalshi together. NFL and soccer, on Solana.',
+  title: { default: 'Momentum Markets: Trade the momentum', template: '%s | Momentum Markets' },
+  description: 'A new kind of market: trade the momentum of an NFL or Premier League game, not the final score. Five-minute Up or Down and perps up to 5x on a team’s win chance, on Solana.',
   // A test build. Keep it out of search.
   robots: { index: false, follow: false },
 }

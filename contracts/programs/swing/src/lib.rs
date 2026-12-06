@@ -37,6 +37,10 @@ pub const STATUS_UP: u8 = 1;
 pub const STATUS_DOWN: u8 = 2;
 pub const STATUS_HALF: u8 = 3;
 
+/// A price window ending within this of its price to beat is a tie: every share pays 50¢.
+/// 500 ppm is 0.05 on the screen's 0 to 100 scale, so a tie is what shows there as no change.
+pub const TIE_PPM: u32 = 500;
+
 /// What a resting order is, stored in the book's tag.
 pub const TAG_BUY_UP: u32 = 0;
 pub const TAG_SELL_UP: u32 = 1;
@@ -379,7 +383,8 @@ pub mod swing {
         Ok(())
     }
 
-    /// Anyone, after the end: Up if the final TWAP is at least the price to beat (a tie is Up).
+    /// Anyone, after the end: Up if the final TWAP is above the price to beat, Down if below,
+    /// and 50/50 if within `TIE_PPM` of it (a tie refunds both sides at 50¢ a share).
     /// If the Feed went Final instead, its final price decides.
     pub fn resolve(ctx: Context<Record>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
@@ -395,7 +400,13 @@ pub mod swing {
         };
         m.final_ppm = final_ppm;
         m.final_ts = ts;
-        m.status = if final_ppm >= m.beat_ppm { STATUS_UP } else { STATUS_DOWN };
+        m.status = if final_ppm.abs_diff(m.beat_ppm) < TIE_PPM {
+            STATUS_HALF
+        } else if final_ppm > m.beat_ppm {
+            STATUS_UP
+        } else {
+            STATUS_DOWN
+        };
         emit!(Resolved { market: m.key(), status: m.status, beat_ppm: m.beat_ppm, final_ppm });
         Ok(())
     }
