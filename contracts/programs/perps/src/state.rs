@@ -295,7 +295,10 @@ pub struct Spline {
     pub n_bid: u8,
     pub n_ask: u8,
     pub active: u8,
-    pub _pad: [u8; 5],
+    /// What arming an event trigger costs, micro-USDC per contract per minute, for a home and an
+    /// away score: two little-endian u16s (`set_trigger_rates`). 0: this owner doesn't arm them.
+    pub trigger_rates: [u8; 4],
+    pub _pad: [u8; 1],
     pub bids: [Region; MAX_REGIONS],
     pub asks: [Region; MAX_REGIONS],
 }

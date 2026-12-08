@@ -1,18 +1,17 @@
 // SERVER-ONLY. Everything around one watched game's markets: the live feed, price
-// lines, headlines, injuries, word notes and chat. Filled by the hub's pollers,
+// lines, headlines and injuries. Filled by the hub's pollers,
 // shared by every viewer of the game.
 
-import type { ChatMessage, FeedEvent, Game, GameInfo, Headline, Market, Records, WordIntel, WordState } from '../model/types'
-import { cents, displayWord } from '../model/format'
+import type { FeedEvent, Game, GameInfo, Headline, Market, Records } from '../model/types'
+import { cents } from '../model/format'
 import { MoveDetector } from '../model/moves'
 import { SeriesBuf, valueAt, type Point } from '../model/series'
-import { mentions } from '../model/words'
 import { keyPlays, type GameDetail } from '../adapters/espn'
 import { VENUE_LABEL } from '../model/types'
 
 const MAX_EVENTS = 160
 /** Per kind, so a busy one can't push the rest out. */
-const KEEP: Record<FeedEvent['kind'], number> = { score: 50, play: 40, move: 40, trade: 40, news: 20, injury: 20, word: 20, status: 20 }
+const KEEP: Record<FeedEvent['kind'], number> = { score: 50, play: 40, move: 40, trade: 40, news: 20, injury: 20, status: 20 }
 const MAX_LINES = 18
 const RECENT_MS = 48 * 3600_000
 
@@ -22,10 +21,7 @@ export class GameExtras {
   private moves = new MoveDetector()
   private bases = new Map<string, NonNullable<Market['base']>>()
   private injuries: Map<string, string> | null = null
-  private wordStatus = new Map<string, WordState['status']>()
   private headlines: Headline[] = []
-  readonly intel = new Map<string, WordIntel>()
-  chat: ChatMessage[] = []
   info: GameInfo | null = null
   detail: GameDetail | null = null
   version = 0
@@ -71,7 +67,7 @@ export class GameExtras {
     const t = Math.floor(now / 1000)
     if (!this.bases.has(m.id)) this.bases.set(m.id, { price: m.yesPrice, at: new Date(now).toISOString() })
     // A last trade can be hours old: it is a point when it traded, not a price now.
-    if (m.priceBasis === 'last-trade' || m.priceBasis === 'share-of-picks') return
+    if (m.priceBasis === 'last-trade') return
     if (charted && this.line(m.id).push(t, m.yesPrice)) this.version++
     // The other side of a two-way bet moves by the same amount: one entry for both.
     const mirrored = m.pick === 'away' && (m.kind === 'spread' || (m.kind === 'winner' && g.league !== 'epl'))
@@ -82,10 +78,9 @@ export class GameExtras {
   }
 
   private addMove(m: Market, g: Game, from: number, to: number, now: number) {
-    const name = m.kind === 'word' ? displayWord(m.title) : m.title
     this.add({
       id: `move:${m.id}:${Math.floor(now / 1000)}`, at: new Date(now).toISOString(), kind: 'move', source: m.venue,
-      title: `${name} ${to > from ? 'up' : 'down'} to ${cents(to)}`, detail: `${VENUE_LABEL[m.venue]}, from ${cents(from)}`,
+      title: `${m.title} ${to > from ? 'up' : 'down'} to ${cents(to)}`, detail: `${VENUE_LABEL[m.venue]}, from ${cents(from)}`,
       marketIds: m.venue === 'polymarket' && /-[01]$/.test(m.id) ? [m.id, m.id.slice(0, -1) + (m.id.endsWith('0') ? '1' : '0')] : [m.id], from, to, url: m.url ?? undefined,
       clock: g.status === 'live' && g.score?.period ? `${g.score.period} ${g.score.clock ?? ''}`.trim() : undefined,
     })
@@ -150,35 +145,16 @@ export class GameExtras {
     this.version++
   }
 
-  setHeadlines(list: Headline[], words: Market[]) {
+  setHeadlines(list: Headline[]) {
     this.headlines = list
-    for (const h of list) this.addNews(h, words)
+    for (const h of list) this.addNews(h)
   }
 
-  addNews(h: Headline, words: Market[]) {
-    const about = words.filter((w) => w.venue === 'mentioned' && mentions(h.title, w.title))
-    this.add({
-      id: `news:${h.url.slice(-48)}`, at: h.at, kind: 'news', source: 'news', title: h.title, detail: h.source, url: h.url,
-      marketIds: about.length ? about.map((w) => w.id) : undefined,
-    })
+  addNews(h: Headline) {
+    this.add({ id: `news:${h.url.slice(-48)}`, at: h.at, kind: 'news', source: 'news', title: h.title, detail: h.source, url: h.url })
   }
 
   get news(): readonly Headline[] { return this.headlines }
-
-  /** A word's status changing is the event the whole screen is for. */
-  seeWord(w: WordState, g: Game, now = Date.now()) {
-    const was = this.wordStatus.get(w.id)
-    this.wordStatus.set(w.id, w.status)
-    if (was === undefined || was === w.status || w.status === 'waiting') return
-    const name = `“${displayWord(w.label)}”`
-    // Heard, locked and said are one story: it was said.
-    if (w.status !== 'not_said' && was !== 'waiting') return
-    this.add({
-      id: `word:${w.id}:${w.status === 'not_said' ? 'no' : 'yes'}`, at: w.lockedAt ?? new Date(now).toISOString(), kind: 'word', source: 'mentioned',
-      title: w.status === 'not_said' ? `${name} was not said` : `${name} was said`, detail: w.snippet, clock: w.clock, marketIds: [w.marketId],
-      score: g.score ? [g.score.away, g.score.home] : undefined,
-    })
-  }
 
   // ── Out ────────────────────────────────────────────────
 
@@ -193,8 +169,6 @@ export class GameExtras {
       for (const p of line.parts()) out.series[p.id] = p
     }
     if (this.info) out.info[this.gameId] = this.info
-    for (const [id, i] of this.intel) out.intel[id] = i
-    for (const c of this.chat) out.chat[c.id] = c
   }
 }
 

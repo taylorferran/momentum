@@ -46,7 +46,7 @@ export function GameBar() {
   const scored = g.score && g.status !== 'scheduled'
   return (
     <header className="mb-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <Link href="/" aria-label="All games" className="-ml-2 grid size-9 shrink-0 place-items-center text-muted transition-colors hover:text-ink">
             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden><path d="m15 6-6 6 6 6" /></svg>
@@ -128,7 +128,7 @@ export const STATUS_TEXT = { live: 'Live', halted: 'Halted', final: 'Settled' } 
 export function VenueStrip({ feed, className }: { feed: Feed; className?: string }) {
   const x = useExchange()
   return (
-    <div className={clsx('flat rounded-[20px] p-4', className)}>
+    <div className={clsx('puff rounded-[24px] p-5', className)}>
       <div className="flex items-center justify-between gap-3">
         <p className="text-[13px] text-muted">Index: median of the venues</p>
         <FeedBadge feed={feed} />
@@ -139,6 +139,7 @@ export function VenueStrip({ feed, className }: { feed: Feed; className?: string
             <VenueIcon venue={v.venue} size={20} />
             <span className="text-second">{VENUE_LABEL[v.venue]}</span>
             <span className="font-medium tabular-nums">{cents(v.price)}</span>
+            {v.readAt !== undefined && !x.replay && <span className="text-[12px] text-dim tabular-nums">{ago(x.fs.now - v.readAt)}</span>}
           </span>
         ))}
         {!feed.venues.length && <span className="text-[15px] text-muted">No venue is quoting this result.</span>}
@@ -151,9 +152,30 @@ export function VenueStrip({ feed, className }: { feed: Feed; className?: string
       {feed.spread !== null && feed.venues.length > 1 && (
         <p className="mt-2 text-[13px] text-muted">Spread between venues {cents(feed.spread)} {feed.spread > AGREE ? '(over the 8¢ the Feed allows)' : ''}</p>
       )}
+      <OnChainLine feed={feed} />
       {feed.status === 'halted' && <p role="status" className="mt-3 rounded-[12px] bg-warn/10 px-3 py-2 text-[14px] text-warn">{feed.reason}. Orders wait, nobody is liquidated, and the house pulls its quotes until the Feed is Live again.</p>}
       {x.replay && <p className="mt-2 text-[12px] text-dim">Replay: a {x.fs.twapS}s TWAP and {x.fs.windowS}s Swing windows, so a whole game fits in a few minutes.</p>}
     </div>
+  )
+}
+
+const ago = (s: number) => (s < 1 ? 'now' : s < 90 ? `${Math.round(s)} s ago` : `${Math.round(s / 60)} min ago`)
+
+/**
+ * The on-chain Feed beside the venues: its price, when the oracle last published, and a link
+ * to the Feed's account, where each publish shows the venue prices and read times it was given
+ * (the program checks them and takes the median itself).
+ */
+function OnChainLine({ feed }: { feed: Feed }) {
+  const x = useExchange()
+  const side = x.cg?.sides.find((s) => s.addrs.result === feed.result)
+  const cf = side?.feed
+  if (!x.chain || !side || !cf || cf.publish_ts === 0n) return null
+  return (
+    <p className="mt-2 text-[13px] text-muted">
+      On chain {cents(cf.price_ppm / 1e6)}, published {ago(x.fs.now - Number(cf.publish_ts))}.{' '}
+      <a href={`https://explorer.solana.com/address/${side.addrs.feed}?cluster=devnet`} target="_blank" rel="noreferrer" className="underline decoration-line underline-offset-4 hover:text-second">Each publish’s inputs</a>
+    </p>
   )
 }
 
@@ -163,7 +185,8 @@ export function FeedBadge({ feed }: { feed: Feed }) {
   return (
     <span className={clsx('inline-flex items-center gap-1.5 text-[13px] font-medium', tone)}>
       <span aria-hidden className={clsx('size-1.5 rounded-full', feed.status === 'live' ? 'bg-up animate-live' : feed.status === 'halted' ? 'bg-warn' : 'bg-dim')} />
-      {feed.status === 'halted' && feed.reason?.startsWith('Goal guard') ? 'Goal guard' : STATUS_TEXT[feed.status]}
+      {feed.status === 'halted' && feed.reason?.startsWith('Goal guard') ? 'Goal guard' : feed.status === 'halted' && feed.reason?.startsWith('Not open') ? 'Not open yet'
+        : feed.status === 'halted' && feed.reason?.startsWith('Market maker offline') ? 'Offline' : STATUS_TEXT[feed.status]}
     </span>
   )
 }
@@ -180,7 +203,7 @@ export function AccountCard({ children }: { children?: ReactNode }) {
           <p className="text-[28px] font-medium tracking-tight tabular-nums">{money(x.acct.cash)}</p>
         </div>
         <button onClick={() => (x.wallet ? void x.faucet() : x.setNeedWallet(true))} className="pill h-10 rounded-[12px] px-4 text-[14px] font-medium">
-          {x.wallet ? 'Get 1,000 practice USDC' : 'Connect Solflare'}
+          {x.wallet ? 'Get 1,000 practice USDC' : 'Connect wallet'}
         </button>
       </div>
       {children}
@@ -199,16 +222,19 @@ function ChainAccount({ children }: { children?: ReactNode }) {
         <div>
           <p className="text-[13px] text-muted">Balance</p>
           <p className="text-[28px] font-medium tracking-tight tabular-nums">{h ? money(health(x.acct, x.fs).ec) : '-'}</p>
-          {h && !h.cross.acct && <p className="text-[13px] text-muted">Deposit to start trading.</p>}
+          {/* Always takes its line, shown only before the first deposit, so the card doesn't grow when devnet answers. */}
+          <p className={clsx('text-[13px] text-muted', !(h && !h.cross.acct) && 'invisible')}>Deposit to start trading.</p>
         </div>
-        {!x.wallet && <button onClick={() => x.setNeedWallet(true)} className="pill-accent h-10 rounded-[12px] px-4 text-[14px] font-medium">Connect Solflare</button>}
       </div>
-      {x.wallet && (
-        <div className="mt-3 flex gap-1.5">
-          <button onClick={() => setFunds('deposit')} className="pill-accent h-10 flex-1 rounded-[12px] text-[14px] font-medium">Deposit</button>
-          <button onClick={() => setFunds('withdraw')} className="pill h-10 flex-1 rounded-[12px] text-[14px] font-medium">Withdraw</button>
-        </div>
-      )}
+      {/* The same row with or without a wallet: one button to connect, or deposit and withdraw. */}
+      <div className="mt-3 flex gap-1.5">
+        {x.wallet ? (
+          <>
+            <button onClick={() => setFunds('deposit')} className="pill-accent h-10 flex-1 rounded-[12px] text-[14px] font-medium">Deposit</button>
+            <button onClick={() => setFunds('withdraw')} className="pill h-10 flex-1 rounded-[12px] text-[14px] font-medium">Withdraw</button>
+          </>
+        ) : <button onClick={() => x.setNeedWallet(true)} className="pill-accent h-10 flex-1 rounded-[12px] text-[14px] font-medium">Connect wallet</button>}
+      </div>
       {children}
       <p className="mt-3 text-[12px] leading-snug text-dim">Swing and Perps trade from this balance and winnings come back to it on their own. No fees in SOL.</p>
       {funds && <FundsSheet start={funds} onClose={() => setFunds(null)} />}
@@ -224,7 +250,7 @@ export function OneTap() {
   return (
     <>
       <button onClick={() => setOpen(true)} aria-label={s ? 'One-tap trading is on' : 'Turn on one-tap trading'}
-        className="flex h-10 items-center gap-2 text-[14px] font-medium text-second transition-colors hover:text-ink">
+        className="flex h-10 shrink-0 items-center gap-2 text-[14px] font-medium text-second transition-colors hover:text-ink">
         <svg viewBox="0 0 24 24" className={clsx('size-4', s ? 'text-accent' : 'text-dim')} fill="currentColor" aria-hidden><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
         {s ? <span className="tabular-nums">One-tap on · {money(Math.max(0, s.limits.total - s.spent))} left</span> : <span>Turn on one-tap</span>}
       </button>
@@ -257,7 +283,7 @@ function OneTapSheet({ onClose }: { onClose: () => void }) {
       <h2 className="text-[24px] font-medium tracking-tight">One-tap trading</h2>
       {s ? (
         <>
-          <p className="mt-1 text-[15px] text-second">On. Orders are signed in this browser by a session key, with no Solflare popup.</p>
+          <p className="mt-1 text-[15px] text-second">On. Orders are signed in this browser by a session key, with no wallet popup.</p>
           <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-[15px]">
             <div><dt className="text-[13px] text-muted">Ends</dt><dd className="tabular-nums">{new Date(s.expires).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</dd></div>
             <div><dt className="text-[13px] text-muted">Used</dt><dd className="tabular-nums">{money(s.spent)} of {money(s.limits.total)}</dd></div>
@@ -268,11 +294,11 @@ function OneTapSheet({ onClose }: { onClose: () => void }) {
         </>
       ) : (
         <>
-          <p className="mt-1 text-[15px] text-second">Approve once in Solflare, then every Swing and Perps order is one tap. Games move fast: a goal reprices everything in seconds.</p>
+          <p className="mt-1 text-[15px] text-second">Approve once in your wallet, then every Swing and Perps order is one tap. Games move fast: a goal reprices everything in seconds.</p>
           <ul className="mt-4 space-y-1.5 text-[14px] text-second">
             <li>· A key is made in this browser and never leaves it.</li>
             <li>· It can place and cancel orders. It can’t withdraw.</li>
-            <li>· It stops at its end time or its caps; anything over a cap asks Solflare.</li>
+            <li>· It stops at its end time or its caps; anything over a cap asks your wallet.</li>
           </ul>
           <p className="mt-5 text-[13px] font-medium">Lasts</p>
           {choice('hours', HOURS, (n) => `${n} hour${n > 1 ? 's' : ''}`)}
@@ -280,12 +306,12 @@ function OneTapSheet({ onClose }: { onClose: () => void }) {
           {choice('perOrder', PER, (n) => `$${n.toLocaleString()}`)}
           <p className="mt-4 text-[13px] font-medium">Most in total</p>
           {choice('total', TOTAL, (n) => `$${n.toLocaleString()}`)}
-          {x.canSession === false && <p role="alert" className="mt-4 text-[14px] text-down">This browser can’t hold a session key (it needs Ed25519 in WebCrypto). Each order will ask Solflare.</p>}
+          {x.canSession === false && <p role="alert" className="mt-4 text-[14px] text-down">This browser can’t hold a session key (it needs Ed25519 in WebCrypto). Each order will ask your wallet.</p>}
           {error && <p role="alert" className="mt-4 text-[14px] text-down">{error}</p>}
           <button disabled={busy || x.canSession === false}
             onClick={async () => { setBusy(true); setError(null); const e = await x.startSession(l); setBusy(false); if (e) setError(e); else onClose() }}
             className="pill-accent mt-5 h-13 w-full rounded-[14px] py-3.5 text-[16px] font-medium disabled:opacity-60">
-            {busy ? 'Check Solflare' : x.wallet ? 'Approve in Solflare' : 'Connect Solflare'}
+            {busy ? 'Check your wallet' : x.wallet ? 'Approve in your wallet' : 'Connect wallet'}
           </button>
           <p className="mt-2 text-center text-[12px] text-dim">{x.chain ? 'This approval lets the key trade from your account, on Swing and Perps. It can’t withdraw. Fees are on us.' : 'In a replay the key signs practice orders.'}</p>
         </>

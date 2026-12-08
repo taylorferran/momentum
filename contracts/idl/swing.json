@@ -237,6 +237,109 @@
       "args": []
     },
     {
+      "name": "close_window",
+      "docs": [
+        "Keeper, once a decided window has paid everyone out (no shares left, no resting orders and",
+        "at most `CLOSE_DUST` in the vault): sweep the dust to the treasury and close the book, the",
+        "vault, the escrows and the market, their rent back to the keeper. The two share mints stay",
+        "(SPL mints can't be closed)."
+      ],
+      "discriminator": [
+        254,
+        46,
+        169,
+        88,
+        40,
+        214,
+        216,
+        17
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "book",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "up_mint",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "down_mint",
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "up_escrow",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "down_escrow",
+          "writable": true,
+          "relations": [
+            "market"
+          ]
+        },
+        {
+          "name": "treasury",
+          "writable": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "create_market",
       "docs": [
         "Keeper: a price window on a Feed. The book account must already exist, owned by this",
@@ -378,7 +481,7 @@
     {
       "name": "create_market_vaults",
       "docs": [
-        "Keeper, in the same transaction as `create_market` or `create_word_market`: the vault and",
+        "Keeper, in the same transaction as `create_market`: the vault and",
         "the two escrows (split out to keep each instruction inside the stack limit)."
       ],
       "discriminator": [
@@ -526,157 +629,6 @@
         }
       ],
       "args": []
-    },
-    {
-      "name": "create_word_market",
-      "docs": [
-        "Keeper: \"Will this word be said in the window?\" Up reads as Yes, Down as No."
-      ],
-      "discriminator": [
-        120,
-        65,
-        11,
-        149,
-        53,
-        123,
-        13,
-        143
-      ],
-      "accounts": [
-        {
-          "name": "keeper",
-          "writable": true,
-          "signer": true,
-          "relations": [
-            "config"
-          ]
-        },
-        {
-          "name": "config",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "market",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  119,
-                  111,
-                  114,
-                  100
-                ]
-              },
-              {
-                "kind": "arg",
-                "path": "word_hash"
-              },
-              {
-                "kind": "arg",
-                "path": "start_ts"
-              }
-            ]
-          }
-        },
-        {
-          "name": "up_mint",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  117,
-                  112
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "market"
-              }
-            ]
-          }
-        },
-        {
-          "name": "down_mint",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  100,
-                  111,
-                  119,
-                  110
-                ]
-              },
-              {
-                "kind": "account",
-                "path": "market"
-              }
-            ]
-          }
-        },
-        {
-          "name": "mint",
-          "relations": [
-            "config"
-          ]
-        },
-        {
-          "name": "book",
-          "writable": true
-        },
-        {
-          "name": "token_program",
-          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
-        }
-      ],
-      "args": [
-        {
-          "name": "start_ts",
-          "type": "i64"
-        },
-        {
-          "name": "word_hash",
-          "type": {
-            "array": [
-              "u8",
-              32
-            ]
-          }
-        },
-        {
-          "name": "source_id",
-          "type": {
-            "array": [
-              "u8",
-              32
-            ]
-          }
-        }
-      ]
     },
     {
       "name": "init_config",
@@ -1159,8 +1111,12 @@
     {
       "name": "record_beat",
       "docs": [
-        "Anyone, after the start: the price to beat is the TWAP of the first Live sample at or",
-        "after the start (within 60 s)."
+        "Keeper or oracle, after the start: the price to beat is the TWAP of the first Live sample",
+        "at or after the start (within 60 s), plus the clock's drift: how far the line moves in a",
+        "window where nothing happens (a leading side's chance rises as time runs out). With the",
+        "drift in, Up means the line beat the clock, and a window is close to 50/50 whatever the",
+        "score. The oracle works the drift out from the score and the clock (docs/contracts.md §5);",
+        "it is capped at `MAX_DRIFT_PPM` and must be recorded within `RECORD_GRACE_S` of the start."
       ],
       "discriminator": [
         94,
@@ -1174,6 +1130,31 @@
       ],
       "accounts": [
         {
+          "name": "recorder",
+          "docs": [
+            "The keeper or the oracle (`config.resolver`)."
+          ],
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
           "name": "market",
           "writable": true
         },
@@ -1184,7 +1165,12 @@
           ]
         }
       ],
-      "args": []
+      "args": [
+        {
+          "name": "drift_ppm",
+          "type": "i32"
+        }
+      ]
     },
     {
       "name": "redeem",
@@ -1336,69 +1322,6 @@
         }
       ],
       "args": []
-    },
-    {
-      "name": "resolve_word",
-      "docs": [
-        "Resolver (the oracle): settle a word window. `proof_hash` is the hash of the transcript",
-        "line that said it, checkable against Mentioned's resolution proof."
-      ],
-      "discriminator": [
-        233,
-        96,
-        121,
-        102,
-        6,
-        222,
-        241,
-        147
-      ],
-      "accounts": [
-        {
-          "name": "resolver",
-          "signer": true,
-          "relations": [
-            "config"
-          ]
-        },
-        {
-          "name": "config",
-          "pda": {
-            "seeds": [
-              {
-                "kind": "const",
-                "value": [
-                  99,
-                  111,
-                  110,
-                  102,
-                  105,
-                  103
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "name": "market",
-          "writable": true
-        }
-      ],
-      "args": [
-        {
-          "name": "said",
-          "type": "bool"
-        },
-        {
-          "name": "proof_hash",
-          "type": {
-            "array": [
-              "u8",
-              32
-            ]
-          }
-        }
-      ]
     },
     {
       "name": "set_config",
@@ -1858,6 +1781,19 @@
         82,
         251
       ]
+    },
+    {
+      "name": "WindowClosed",
+      "discriminator": [
+        121,
+        79,
+        118,
+        86,
+        121,
+        66,
+        96,
+        11
+      ]
     }
   ],
   "errors": [
@@ -1990,6 +1926,26 @@
       "code": 6025,
       "name": "TakeOnly",
       "msg": "Orders from a trading account take liquidity only (IOC, FOK or Market)"
+    },
+    {
+      "code": 6026,
+      "name": "NotRelayed",
+      "msg": "Orders that can take go through the relay"
+    },
+    {
+      "code": 6027,
+      "name": "StillHeld",
+      "msg": "Shares, resting orders or money are still in this window"
+    },
+    {
+      "code": 6028,
+      "name": "NotRecorder",
+      "msg": "Only the keeper or the oracle records a price to beat"
+    },
+    {
+      "code": 6029,
+      "name": "RecordTooLate",
+      "msg": "Too late to record the price to beat"
     }
   ],
   "types": [
@@ -2018,7 +1974,21 @@
           },
           {
             "name": "beat_ppm",
+            "docs": [
+              "The price to beat: `start_ppm + drift_ppm`."
+            ],
             "type": "u32"
+          },
+          {
+            "name": "start_ppm",
+            "docs": [
+              "The Feed's TWAP at the start."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "drift_ppm",
+            "type": "i32"
           },
           {
             "name": "ts",
@@ -2300,15 +2270,6 @@
           {
             "name": "feed",
             "type": "pubkey"
-          },
-          {
-            "name": "word_hash",
-            "type": {
-              "array": [
-                "u8",
-                32
-              ]
-            }
           },
           {
             "name": "start_ts",
@@ -2746,7 +2707,7 @@
           {
             "name": "resolver",
             "docs": [
-              "Resolves word windows (the oracle key)."
+              "The oracle key: it may record a price to beat, as the keeper may."
             ],
             "type": "pubkey"
           },
@@ -2795,7 +2756,10 @@
             "type": "pubkey"
           },
           {
-            "name": "word_hash",
+            "name": "reserved_a",
+            "docs": [
+              "Unused (kept for the account's layout)."
+            ],
             "type": {
               "array": [
                 "u8",
@@ -2804,10 +2768,7 @@
             }
           },
           {
-            "name": "source_id",
-            "docs": [
-              "The Mentioned market a word window comes from."
-            ],
+            "name": "reserved_b",
             "type": {
               "array": [
                 "u8",
@@ -2871,11 +2832,19 @@
             "type": "u8"
           },
           {
-            "name": "proof_hash",
+            "name": "drift_ppm",
+            "docs": [
+              "The clock's drift in `beat_ppm` (what `record_beat` added to the start's TWAP). Windows",
+              "recorded before it existed read 0 here: their price to beat was the start."
+            ],
+            "type": "i32"
+          },
+          {
+            "name": "reserved_c",
             "type": {
               "array": [
                 "u8",
-                32
+                28
               ]
             }
           },
@@ -2958,6 +2927,18 @@
           {
             "name": "next_conditional_id",
             "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "WindowClosed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
           }
         ]
       }

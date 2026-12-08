@@ -8,7 +8,7 @@ async function main() {
   const { isWallet, env } = await import('../lib/server/env')
   const wallet = isWallet(process.argv[2]) ? process.argv[2] : env.demoWallet
   const hub = new LiveHub()
-  const stop = [hub.watchSlate(), ...(wallet ? [hub.watchWallet(wallet, null)] : [])]
+  const stop = [hub.watchSlate(), ...(wallet ? [hub.watchWallet(wallet)] : [])]
   // World's first load reads about 8,000 mints through the public RPC.
   const give = Date.now() + 120_000
   while (Date.now() < give && hub.statuses(null).some((s) => s.state === 'loading')) await wait(1_000)
@@ -23,16 +23,16 @@ async function main() {
   }
 
   const asked = process.argv[3]
-  const pick = games.find((g) => g.id === asked) ?? games.find((g) => g.externalIds.mentionedMarketIds.length) ?? games.find((g) => g.status === 'live') ?? games[0]
+  const pick = games.find((g) => g.id === asked) ?? games.find((g) => g.status === 'live') ?? games[0]
   if (pick) {
     stop.push(hub.watchGame(pick.id))
     await wait(Number(process.argv[4] ?? 60) * 1000)
     const r = hub.records(pick.id, wallet)
     console.log(`\n${pick.id}`)
-    for (const v of ['mentioned', 'world', 'polymarket', 'kalshi']) {
+    for (const v of ['world', 'polymarket', 'kalshi']) {
       const list = Object.values(r.markets).filter((m) => m.venue === v)
       console.log(`  ${v}: ${list.length} markets`)
-      for (const m of list.slice(0, 14)) console.log(`    ${m.kind.padEnd(7)} ${m.title.padEnd(36)} ${m.yesPrice?.toFixed(3) ?? '-'} ${m.status} ${m.product ?? ''}${m.byTeam ? ' by team' : ''}${m.matched ? ` [${m.matched}]` : ''}${m.thin ? ' thin' : ''}${m.openInterest ? ` $${m.openInterest.toFixed(2)} in play` : ''}${m.pricedAt ? ` ${m.pricedAt}` : ''}`)
+      for (const m of list.slice(0, 14)) console.log(`    ${m.kind.padEnd(7)} ${m.title.padEnd(36)} ${m.yesPrice?.toFixed(3) ?? '-'} ${m.status}${m.byTeam ? ' by team' : ''}${m.matched ? ` [${m.matched}]` : ''}${m.thin ? ' thin' : ''}${m.openInterest ? ` $${m.openInterest.toFixed(2)} in play` : ''}${m.pricedAt ? ` ${m.pricedAt}` : ''}`)
     }
     const events = Object.values(r.events).sort((x, y) => y.at.localeCompare(x.at))
     const kinds: Record<string, number> = {}
@@ -43,14 +43,11 @@ async function main() {
     for (const p of Object.values(r.series)) keys[p.key] = (keys[p.key] ?? 0) + p.pts.length
     console.log('  lines', keys)
     console.log('  info', JSON.stringify(r.info[pick.id])?.slice(0, 700))
-    for (const i of Object.values(r.intel)) console.log('  intel', i.label, JSON.stringify({ player: i.player, past: i.past, rate: i.rate }), i.headlines.map((h) => h.title.slice(0, 70)))
-    console.log(`  chat: ${Object.keys(r.chat).length}`)
     const { sameBets } = await import('../lib/model/compare')
     for (const b of sameBets(r.games[pick.id]!, Object.values(r.markets), r.info[pick.id]?.book ?? null).slice(0, 8)) console.log('  same bet', b.title, b.quotes.map((q) => `${q.source} ${q.price.toFixed(3)}`).join(', '))
     const { movers } = await import('../lib/model/affects')
     for (const m of movers(Object.values(r.markets)).slice(0, 5)) console.log('  mover', m.market.title, m.change.toFixed(3), m.market.base)
     console.log(`  full state ${Math.round(JSON.stringify(r).length / 1024)} KB, tv ${r.games[pick.id]!.tv?.join(', ')}`)
-    for (const w of Object.values(r.words)) console.log(`  word ${w.label}: ${w.status}`)
   }
   const ps = Object.values(hub.records(pick?.id ?? null, wallet).positions)
   console.log(`\n${ps.length} positions for ${wallet ?? 'no wallet'}`)

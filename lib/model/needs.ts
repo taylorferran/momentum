@@ -1,8 +1,7 @@
 // What a position needs from here, and what it would be worth if the game ended
 // on the current score. Pure. Anything the score can't decide is left out and said so.
 
-import type { Game, Market, UnifiedPosition, WordState } from './types'
-import { displayWord } from './format'
+import type { Game, Market, UnifiedPosition } from './types'
 
 export type Standing = 'winning' | 'losing' | 'level' | 'won' | 'lost' | 'unknown'
 
@@ -34,17 +33,10 @@ const pts = (n: number, league: Game['league']) =>
 
 export interface Need { standing: Standing; text: string }
 
-export function need(p: UnifiedPosition, m: Market | undefined, w: WordState | undefined, g: Game): Need {
+export function need(p: UnifiedPosition, m: Market | undefined, g: Game): Need {
   const unknown: Need = { standing: 'unknown', text: 'Depends on more than the score' }
   if (p.status === 'claimable') return { standing: 'won', text: 'Won, ready to collect' }
   if (p.status === 'settled') return { standing: p.valueUsd === 0 ? 'lost' : 'unknown', text: 'Settled' }
-  if (p.product === 'most' || p.product === 'free-most') return { standing: 'unknown', text: 'Needs to be the most-said word' }
-  if (p.word) {
-    const said = w && (w.status === 'locked' || w.status === 'said' || w.status === 'heard')
-    const yes = p.side === 'yes'
-    if (said) return { standing: yes ? 'winning' : 'losing', text: `“${displayWord(p.word)}” has been said` }
-    return { standing: yes ? 'losing' : 'winning', text: yes ? `Needs “${displayWord(p.word)}” said before the end` : `Needs “${displayWord(p.word)}” left unsaid` }
-  }
   if (!m) return unknown
   const now = yesNow(m, g)
   const yes = p.side === 'yes'
@@ -83,11 +75,8 @@ export function need(p: UnifiedPosition, m: Market | undefined, w: WordState | u
   return unknown
 }
 
-/** A winning Mentioned share pays a little under $1: the market's rake comes off. */
-const payout = (m: Market | undefined) => 1 - (m?.amm?.rakeBps ?? 0) / 10_000
-
 export interface EndsNow {
-  /** Profit across the positions the current score (or words said) decides. */
+  /** Profit across the positions the current score decides. */
   pnlUsd: number | null
   decided: number
   /** Positions left out: cost unknown, or not decided by the score. */
@@ -95,19 +84,14 @@ export interface EndsNow {
 }
 
 export function endsNow(
-  positions: Iterable<UnifiedPosition>, markets: Record<string, Market>, words: Record<string, WordState>, g: Game,
+  positions: Iterable<UnifiedPosition>, markets: Record<string, Market>, g: Game,
 ): EndsNow {
   const out: EndsNow = { pnlUsd: null, decided: 0, left: 0 }
   for (const p of positions) {
-    if (p.tokens) continue
     const m = markets[p.marketId]
     let wins: boolean | 'push' | null = null
     if (p.status === 'claimable' || p.status === 'settled') wins = null
-    else if (p.product === 'most') wins = null
-    else if (p.word) {
-      const w = words[p.marketId]
-      wins = w ? (w.status === 'locked' || w.status === 'said' || w.status === 'heard') === (p.side === 'yes') : null
-    } else if (m) {
+    else if (m) {
       const y = yesNow(m, g)
       wins = y === null || y === 'push' ? y : y === (p.side === 'yes')
     }
@@ -117,7 +101,7 @@ export function endsNow(
     } else if (wins === null || wins === 'push' || p.costUsd === null) out.left++
     else {
       out.decided++
-      out.pnlUsd = (out.pnlUsd ?? 0) + (wins ? p.contracts * payout(m) : 0) - p.costUsd
+      out.pnlUsd = (out.pnlUsd ?? 0) + (wins ? p.contracts : 0) - p.costUsd
     }
   }
   return out

@@ -32,6 +32,12 @@ export const ATA_PROGRAM = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL
 
 /** The gUSDC mint (PDA `["mint"]` of gusdc): 6 decimals. */
 export const GUSDC_MINT = address('N1UUNHj9jisdvfMUjmDvCuYtmNyAj6raUKzgYnLeFrG')
+/**
+ * The relay key (Kora's fee payer). Perps and Swing take an order that takes liquidity only
+ * with this key's signature among its accounts, so every one passes through /api/relay,
+ * which holds it for the speed bump before Kora signs (`RELAYER` in the programs).
+ */
+export const RELAYER = address('4BaPFEgJ6iL6cu5UvAYa9Cg89ySZXGF7QAT29vCGbu9G')
 export const USD = 1_000_000
 
 /** Units the programs use (contracts/README.md, docs/contracts.md). */
@@ -89,7 +95,10 @@ export const PDAS = {
 
 export const ata = (owner: Address, mint: Address = GUSDC_MINT) => pda(ATA_PROGRAM, [owner, TOKEN, mint])
 
-export interface Remaining { address: Address; writable?: boolean }
+export interface Remaining { address: Address; writable?: boolean; signer?: boolean }
+
+/** The relay's co-signature, as the last remaining account of a taker order. */
+export const RELAY_SIGNER: Remaining = { address: RELAYER, signer: true }
 
 /**
  * One instruction of a program. Accounts the IDL fixes (program ids, constant
@@ -127,7 +136,7 @@ export async function ix(program: ProgramName, name: string, accounts: Record<st
     programAddress: PROGRAMS[program],
     accounts: [
       ...def.accounts.map((a) => ({ address: resolved[a.name]!, role: role(a.writable, a.signer) })),
-      ...remaining.map((r) => ({ address: r.address, role: r.writable ? AccountRole.WRITABLE : AccountRole.READONLY })),
+      ...remaining.map((r) => ({ address: r.address, role: role(r.writable, r.signer) })),
     ],
     data: coder.encodeIx(name, args),
   }

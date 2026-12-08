@@ -31,6 +31,18 @@ pub const TP_SLIPPAGE_PPM: u32 = 2_500;
 /// The Swing program: its markets may draw on a trading account (`swing_pay`) for a Swing order.
 pub const SWING_PROGRAM: Pubkey = anchor_lang::solana_program::pubkey!("H7VW6T8jsuyPAbmxYUwvZ1KAkCGCg5qtDehuCQ2AsSPT");
 pub const SL_SLIPPAGE_PPM: u32 = 100_000;
+/// The app's fee payer (Kora, behind `/api/relay`). An order that can take liquidity needs its
+/// signature while the game is live, so it passes through the relay, which holds it for a moment
+/// (a speed bump, the way Betfair delays in-play bets): nobody trades the house's quotes faster
+/// than the house can requote them.
+#[cfg(not(feature = "test-relayer"))]
+pub const RELAYER: Pubkey = anchor_lang::solana_program::pubkey!("4BaPFEgJ6iL6cu5UvAYa9Cg89ySZXGF7QAT29vCGbu9G");
+#[cfg(feature = "test-relayer")]
+pub const RELAYER: Pubkey = anchor_lang::solana_program::pubkey!("GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB");
+/// How long an armed event trigger lasts: its premium buys exactly this.
+pub const ARM_S: i64 = 900;
+/// A Feed not published for this long is stale: nothing new opens against it.
+pub const STALE_FEED_S: i64 = 60;
 
 #[program]
 pub mod perps {
@@ -241,6 +253,15 @@ pub mod perps {
         require!(!a.trader.has_spline, PerpsError::SplineAccount);
         require!(a.market.status == STATUS_OPEN && !a.feed.is_final(), PerpsError::MarketClosed);
         require!(!a.feed.is_halted() || args.reduce_only, PerpsError::Halted);
+        // Orders that can take: through the relay while live, and never against a stale Feed.
+        if !matches!(args.kind, OrderType::PostOnly) {
+            if a.feed.is_live() {
+                require!(relayed(ctx.remaining_accounts), PerpsError::NotRelayed);
+            }
+            if !args.reduce_only {
+                require!(Clock::get()?.unix_timestamp - a.feed.publish_ts <= STALE_FEED_S, PerpsError::StaleFeed);
+            }
+        }
         let trader_key = a.trader.key();
         let mut makers = load_makers(ctx.remaining_accounts, &[trader_key])?;
         let mut splines = a.splines.load_mut()?;
@@ -297,7 +318,11 @@ pub mod perps {
 
     // ----- Conditional orders -----------------------------------------------------------------
 
-    pub fn place_conditional(ctx: Context<Trade>, args: ConditionalArgs) -> Result<()> {
+    /// An event trigger ("if they score, go long") is an option the house writes: it fills at the
+    /// price before the play, so it costs a premium up front, at the rate the house's spline sets,
+    /// for `ARM_S` of cover. It can't be armed while the Feed is halted (the play may already be
+    /// known), and a closing one covers the position as it is now, not whatever it grows to.
+    pub fn place_conditional<'info>(ctx: Context<'_, '_, 'info, 'info, Trade<'info>>, args: ConditionalArgs) -> Result<()> {
         let a = &mut *ctx.accounts;
         let f = &a.feed;
         require!(!f.is_final(), PerpsError::MarketClosed);
@@ -349,8 +374,59 @@ pub mod perps {
         if c.slippage_ppm == 0 {
             c.slippage_ppm = SL_SLIPPAGE_PPM;
         }
+        if !matches!(c.trigger, TRIGGER_TAKE_PROFIT | TRIGGER_STOP_LOSS) {
+            require!(!f.is_halted(), PerpsError::HaltedArm);
+            if c.reduce_only {
+                let held = t.find(&market).map(|i| t.positions[i].lots).unwrap_or(0);
+                require!(held != 0, PerpsError::NoPosition);
+                c.buy = held < 0;
+                if c.lots == 0 || c.lots > held.unsigned_abs() {
+                    c.lots = held.unsigned_abs();
+                }
+            }
+            let (owner, rate) = {
+                let s = a.splines.load()?;
+                let pick = |sp: &Spline| {
+                    let r = sp.trigger_rates;
+                    let home = u16::from_le_bytes([r[0], r[1]]) as u64;
+                    let away = u16::from_le_bytes([r[2], r[3]]) as u64;
+                    match c.trigger {
+                        TRIGGER_HOME_SCORES => home,
+                        TRIGGER_AWAY_SCORES => away,
+                        TRIGGER_NEXT_SCORE_BY => if c.param_a == 1 { away } else { home },
+                        _ => home.max(away),
+                    }
+                };
+                s.splines.iter().filter(|sp| sp.active == 1).map(|sp| (sp.owner, pick(sp))).find(|(_, r)| *r > 0).ok_or(PerpsError::NoTriggerQuote)?
+            };
+            // Micro-USDC per contract per minute, for ARM_S, on lots of 0.01 contract.
+            let premium = (rate as u128 * c.lots as u128 * (ARM_S / 60) as u128 / 100) as i64;
+            let now = Clock::get()?.unix_timestamp;
+            c.trigger_price_ppm = now as u32;
+            t.collateral = t.collateral.checked_sub(premium).ok_or(PerpsError::Overflow)?;
+            let tiers = a.config.tiers();
+            let h = t.health(&tiers, &market, a.market.mark_ppm, a.market.cum_funding);
+            require!(h.ec >= h.initial, PerpsError::InsufficientMargin);
+            let me = t.key();
+            require!(owner != me, PerpsError::SplineAccount);
+            let mut house = load_makers(ctx.remaining_accounts, &[me])?.into_iter().find(|m| m.key() == owner).ok_or(PerpsError::MissingMaker)?;
+            house.collateral += premium;
+            house.exit(&crate::ID)?;
+            emit!(TriggerArmed { trader: me, id, premium: premium as u64, until: now + ARM_S });
+        }
         t.conditionals[slot] = c;
         emit!(ConditionalPlaced { trader: t.key(), id, trigger: c.trigger });
+        Ok(())
+    }
+
+    /// The spline owner: what arming an event trigger costs on this market, in micro-USDC per
+    /// contract per minute, for a home and an away score (0: it doesn't arm them).
+    pub fn set_trigger_rates(ctx: Context<SplineOwner>, home: u16, away: u16) -> Result<()> {
+        let owner = ctx.accounts.trader.key();
+        let mut s = ctx.accounts.splines.load_mut()?;
+        let sp = s.splines.iter_mut().find(|x| x.active == 1 && x.owner == owner).ok_or(PerpsError::SplineNotFound)?;
+        let (h, w) = (home.to_le_bytes(), away.to_le_bytes());
+        sp.trigger_rates = [h[0], h[1], w[0], w[1]];
         Ok(())
     }
 
@@ -377,7 +453,9 @@ pub mod perps {
             .ok_or(PerpsError::ConditionalNotFound)?;
         let c = a.trader.conditionals[ci];
         let f = &a.feed;
-        if f.is_final() || a.market.status != STATUS_OPEN {
+        let on_play = !matches!(c.trigger, TRIGGER_TAKE_PROFIT | TRIGGER_STOP_LOSS);
+        let expired = on_play && Clock::get()?.unix_timestamp > c.trigger_price_ppm as i64 + ARM_S;
+        if f.is_final() || a.market.status != STATUS_OPEN || expired {
             a.trader.conditionals[ci].active = false;
             emit!(ConditionalDone { trader: a.trader.key(), id, fired: false });
             return Ok(());
@@ -421,7 +499,7 @@ pub mod perps {
         let trader_key = a.trader.key();
         let mut makers = load_makers(ctx.remaining_accounts, &[trader_key])?;
         let mut splines = a.splines.load_mut()?;
-        execute(
+        let out = execute(
             Exec {
                 cfg: &a.config,
                 market: &mut a.market,
@@ -448,6 +526,20 @@ pub mod perps {
             },
         )?;
         save(&makers)?;
+        if out.filled == 0 {
+            // Nothing to fill against: never spent. A play trigger stays armed for the next play
+            // (until it expires); a take profit or stop loss waits for the next try.
+            let f = &a.feed;
+            let k = &mut a.trader.conditionals[ci];
+            k.active = true;
+            if on_play {
+                k.play_seq_at = f.play_seq;
+                k.score_home_at = f.score_home;
+                k.score_away_at = f.score_away;
+            }
+            emit!(ConditionalMissed { trader: trader_key, id });
+            return Ok(());
+        }
         emit!(ConditionalDone { trader: trader_key, id, fired: true });
         Ok(())
     }
@@ -1239,12 +1331,17 @@ fn release(t: &mut Trader, market: &Pubkey, removed: &[(Side, Order)]) {
 fn load_makers<'info>(rem: &'info [AccountInfo<'info>], skip: &[Pubkey]) -> Result<Vec<Account<'info, Trader>>> {
     let mut v: Vec<Account<'info, Trader>> = Vec::new();
     for ai in rem {
-        if skip.contains(ai.key) || v.iter().any(|m| m.key() == *ai.key) {
+        if skip.contains(ai.key) || ai.key == &RELAYER || v.iter().any(|m| m.key() == *ai.key) {
             continue;
         }
         v.push(Account::try_from(ai)?);
     }
     Ok(v)
+}
+
+/// The relay co-signed this transaction (see `RELAYER`).
+fn relayed(rem: &[AccountInfo]) -> bool {
+    rem.iter().any(|a| a.key == &RELAYER && a.is_signer)
 }
 
 fn save(makers: &[Account<Trader>]) -> Result<()> {
@@ -1772,6 +1869,19 @@ pub struct ConditionalPlaced {
     pub trigger: u8,
 }
 #[event]
+pub struct TriggerArmed {
+    pub trader: Pubkey,
+    pub id: u32,
+    /// Micro-USDC, paid to the spline owner.
+    pub premium: u64,
+    pub until: i64,
+}
+#[event]
+pub struct ConditionalMissed {
+    pub trader: Pubkey,
+    pub id: u32,
+}
+#[event]
 pub struct ConditionalDone {
     pub trader: Pubkey,
     pub id: u32,
@@ -1888,4 +1998,12 @@ pub enum PerpsError {
     NotFinal,
     #[msg("Arithmetic overflow")]
     Overflow,
+    #[msg("Orders that can take go through the relay while the game is live")]
+    NotRelayed,
+    #[msg("The Feed hasn't been published for a minute: nothing new opens until it is")]
+    StaleFeed,
+    #[msg("Play triggers can't be armed while the market is halted")]
+    HaltedArm,
+    #[msg("The house isn't arming play triggers on this market right now")]
+    NoTriggerQuote,
 }

@@ -29,12 +29,26 @@ export interface TraderAcct {
 }
 export interface PerpsConfigAcct { admin: Address; keeper: Address; mint: Address; treasury: Address; vault: Address; backstop: Address; tiers: { max_lots: bigint; max_leverage: number }[]; paused: boolean }
 export interface RegionAcct { start: number; end: number; density: bigint; filled: bigint; hidden_take: bigint; lifespan_slots: bigint; created_slot: bigint }
-export interface SplineAcct { owner: Address; max_long_lots: bigint; max_short_lots: bigint; mid_ticks: number; n_bid: number; n_ask: number; active: number; bids: RegionAcct[]; asks: RegionAcct[] }
+export interface SplineAcct {
+  owner: Address; max_long_lots: bigint; max_short_lots: bigint; mid_ticks: number; n_bid: number; n_ask: number; active: number
+  /** What arming an event trigger costs: two little-endian u16s, micro-dollars per contract per minute for a home and an away score. */
+  trigger_rates: number[]
+  bids: RegionAcct[]; asks: RegionAcct[]
+}
+
+/** A spline's trigger rates, or null if its owner doesn't arm triggers. */
+export function splineRates(s: SplineAcct): { home: number; away: number } | null {
+  const b = s.trigger_rates
+  const home = (b[0] ?? 0) | ((b[1] ?? 0) << 8), away = (b[2] ?? 0) | ((b[3] ?? 0) << 8)
+  return home || away ? { home, away } : null
+}
 export interface SplinesAcct { market: Address; splines: SplineAcct[] }
 
 export interface SwingMarketAcct {
   kind: number; feed: Address; start_ts: bigint; end_ts: bigint; up_mint: Address; down_mint: Address; vault: Address
   up_escrow: Address; down_escrow: Address; book: Address; beat_ppm: number; beat_ts: bigint; final_ppm: number; final_ts: bigint; status: number
+  /** The clock's drift in beat_ppm (0 on windows recorded before it existed). */
+  drift_ppm: number
 }
 export const SWING_STATUS = ['trading', 'up', 'down', 'void'] as const
 export interface SwingConfigAcct { admin: Address; keeper: Address; resolver: Address; mint: Address; treasury: Address; fee_rate_bps: number; window_s: number; paused: boolean }

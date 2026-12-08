@@ -80,7 +80,7 @@ test('the order book reads best first and leaves out expired orders', () => {
 
 const region = (start: number, end: number, density: number, filled = 0, life = 0, created = 0) => ({ start, end, density: BigInt(density), filled: BigInt(filled), hidden_take: 0n, lifespan_slots: BigInt(life), created_slot: BigInt(created) })
 const spline = (over: Partial<SplinesAcct['splines'][number]>): SplinesAcct['splines'][number] => ({
-  owner: A(3), max_long_lots: 1_000n, max_short_lots: 1_000n, mid_ticks: 500, n_bid: 0, n_ask: 0, active: 1, bids: [], asks: [], ...over,
+  owner: A(3), max_long_lots: 1_000n, max_short_lots: 1_000n, mid_ticks: 500, n_bid: 0, n_ask: 0, active: 1, trigger_rates: [0, 0, 0, 0], bids: [], asks: [], ...over,
 })
 
 test('a spline fills from the inside out, expires, and stops at what its owner may still hold', () => {
@@ -140,9 +140,12 @@ test('the share’s Feed has no Perps market, still reads Live, and settles at 0
     levels: { bids: [], asks: [] }, makers: [], owners: new Map(),
   })
   const cg = (feed: object): ChainGame => ({ slot: 1, now: 1000, sides: [side(feed)], windows: [], holder: null })
-  const live = chainFeeds(fs, cg({ status: 0, price_ppm: 412_000, twap_ppm: 410_000, spread_ppm: 5_000, publish_ts: 900n, play_seq: 1, final_ppm: 0 })).share
+  const live = chainFeeds(fs, cg({ status: 0, price_ppm: 412_000, twap_ppm: 410_000, spread_ppm: 5_000, publish_ts: 980n, play_seq: 1, final_ppm: 0 })).share
   assert.equal(live.status, 'live', 'no Perps market is needed')
   assert.equal(live.price, 0.412)
+  const quiet = chainFeeds(fs, cg({ status: 0, price_ppm: 412_000, twap_ppm: 410_000, spread_ppm: 5_000, publish_ts: 900n, play_seq: 1, final_ppm: 0 })).share
+  assert.equal(quiet.status, 'halted', 'no publish for over a minute: the market maker is offline')
+  assert.match(quiet.reason ?? '', /offline/)
   const drawn = chainFeeds(fs, cg({ status: 2, price_ppm: 500_000, twap_ppm: 500_000, spread_ppm: 0, publish_ts: 900n, play_seq: 2, final_ppm: 500_000 })).share
   assert.equal(drawn.final, 0.5)
   assert.equal(drawn.price, 0.5)

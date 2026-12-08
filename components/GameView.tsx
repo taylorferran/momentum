@@ -1,11 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useRef, useState } from 'react'
-import type { UnifiedPosition } from '@/lib/model/types'
 import { useLive } from '@/lib/client/live'
 import { Loading } from './Games'
-import { GameProvider, SAID, useGame } from './screens/data'
+import { GameProvider, useGame } from './screens/data'
 import { GameScreen } from './screens/GameScreen'
 import { ExchangeProvider } from './trade/exchange'
 
@@ -35,16 +33,10 @@ export function GameView({ id, children }: { id: string; children?: React.ReactN
 
 /** The overview page of a game. */
 export function GameOverview() {
-  const { game } = useGame()
-  return (
-    <>
-      <LockBanner key={game.id} />
-      <GameScreen notice={<Missing />} />
-    </>
-  )
+  return <GameScreen notice={<Missing />} />
 }
 
-const POS_SOURCE: Record<string, string> = { 'pos-mentioned': 'Mentioned', 'pos-mentioned-other': 'Mentioned', 'pos-world': 'World', 'pos-jupiter': 'Polymarket' }
+const POS_SOURCE: Record<string, string> = { 'pos-world': 'World', 'pos-jupiter': 'Polymarket' }
 
 /** Position sources that can't be read, said out loud: an empty list would read as "no positions". */
 function Missing() {
@@ -57,37 +49,5 @@ function Missing() {
         ? `${POS_SOURCE[s.id]} positions are not connected. `
         : `${POS_SOURCE[s.id]} isn’t answering right now, so this may be out of date. `)}
     </p>
-  )
-}
-
-/** "Blitz was just said": shown for a few seconds when a held word locks. */
-function LockBanner() {
-  const { words } = useGame()
-  const seen = useRef<Map<string, boolean> | null>(null)
-  const [show, setShow] = useState<{ label: string; sides: UnifiedPosition['side'][] } | null>(null)
-
-  useEffect(() => {
-    if (!words.length) return
-    const now = new Map(words.map((w) => [w.m.id, w.said]))
-    const before = seen.current
-    seen.current = now
-    if (!before) return
-    const w = words.find((x) => x.said && before.get(x.m.id) === false && x.w && SAID.has(x.w.status))
-    if (w && w.held.length) setShow({ label: w.name, sides: w.held })
-  }, [words])
-
-  useEffect(() => {
-    if (!show) return
-    const t = setTimeout(() => setShow(null), 5_000)
-    return () => clearTimeout(t)
-  }, [show])
-
-  if (!show) return null
-  return (
-    <div role="status" className="puff fixed left-1/2 top-20 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 rounded-[20px] px-5 py-4 animate-drop">
-      <p className="text-[13px] font-medium text-up">Just said</p>
-      <p className="text-[22px] font-medium tracking-tight">“{show.label}”</p>
-      <p className="text-[15px] text-muted">{show.sides.includes('yes') ? 'You’re on Yes' : 'You’re on No'}</p>
-    </div>
   )
 }

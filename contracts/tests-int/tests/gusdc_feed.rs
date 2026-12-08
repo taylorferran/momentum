@@ -71,35 +71,56 @@ fn feed_publish_play_finalize() {
     let i = env.publish_ix(510_000, T0 + 6);
     assert!(env.fail(&[i], &[&o]).contains("BadTimestamp"));
 
-    // Two venues at least.
-    let mut i = env.publish_ix(510_000, T0 + 1);
-    i.data = anchor_lang::InstructionData::data(&feed::instruction::Publish { price: 1, twap: 1, spread: 0, venues: 0b010, ts: T0 + 1 });
+    // The program takes the median of fresh readings, and needs two fresh order books.
+    let r = |venue, price_ppm, read_ts| feed::Reading { venue, price_ppm, read_ts };
+    let (w, pm, k) = (feed::VENUE_WORLD, feed::VENUE_POLYMARKET, feed::VENUE_KALSHI);
+    let i = env.readings_ix(vec![r(pm, 510_000, T0 + 1), r(w, 520_000, T0 + 1)], 510_000, T0 + 1);
     assert!(env.fail(&[i], &[&o]).contains("TooFewVenues"));
+    // A Kalshi price read 21 s ago is stale, so that's one order book too.
+    env.set_time(T0 + 25);
+    let i = env.readings_ix(vec![r(pm, 510_000, T0 + 25), r(k, 515_000, T0 + 4), r(w, 520_000, T0 + 25)], 510_000, T0 + 25);
+    assert!(env.fail(&[i], &[&o]).contains("TooFewVenues"));
+    // A venue twice is refused.
+    let i = env.readings_ix(vec![r(pm, 510_000, T0 + 25), r(pm, 515_000, T0 + 25)], 510_000, T0 + 25);
+    assert!(env.fail(&[i], &[&o]).contains("BadVenue"));
+    // A TWAP far from the last minute's prices is refused.
+    let i = env.readings_ix(vec![r(pm, 510_000, T0 + 25), r(k, 514_000, T0 + 25)], 600_000, T0 + 25);
+    assert!(env.fail(&[i], &[&o]).contains("BadTwap"));
+    // Three fresh: the middle one. A World trade 61 s old drops out, leaving the mean of two books.
+    let i = env.readings_ix(vec![r(pm, 510_000, T0 + 25), r(k, 514_000, T0 + 20), r(w, 560_000, T0 + 24)], 510_000, T0 + 25);
+    env.ok(&[i], &[&o]);
+    let f = env.feed_state();
+    assert_eq!((f.price_ppm, f.spread_ppm, f.venues), (514_000, 50_000, 0b111));
+    env.set_time(T0 + 90);
+    let i = env.readings_ix(vec![r(pm, 510_000, T0 + 90), r(k, 514_000, T0 + 89), r(w, 560_000, T0 + 29)], 512_000, T0 + 90);
+    env.ok(&[i], &[&o]);
+    let f = env.feed_state();
+    assert_eq!((f.price_ppm, f.spread_ppm, f.venues), (512_000, 4_000, 0b110));
 
     // Only the oracle publishes.
     let stranger = env.user(0);
-    let mut i = env.publish_ix(510_000, T0 + 1);
+    let mut i = env.publish_ix(510_000, T0 + 91);
     i.accounts[0].pubkey = stranger.pubkey();
     env.fail(&[i], &[&stranger]);
 
     // A home score halts the Feed; the score only goes up on the side that scored.
-    env.play(feed::PLAY_HOME_SCORED, 7, 0, 1, T0 + 2);
+    env.play(feed::PLAY_HOME_SCORED, 7, 0, 1, T0 + 92);
     let f = env.feed_state();
     assert_eq!((f.status, f.play_seq, f.score_home, f.last_play), (feed::STATUS_HALTED, 1, 7, 1));
-    let i = anchor_lang::InstructionData::data(&feed::instruction::Play { kind: 2, score_home: 8, score_away: 3, period: 1, ts: T0 + 3 });
+    let i = anchor_lang::InstructionData::data(&feed::instruction::Play { kind: 2, score_home: 8, score_away: 3, period: 1, ts: T0 + 93 });
     let mut bad = env.publish_ix(0, 0);
     bad.data = i;
     assert!(env.fail(&[bad], &[&o]).contains("BadScore"));
 
     // Publishing resumes Live.
-    env.set_time(T0 + 10);
-    env.publish(700_000, T0 + 10);
+    env.set_time(T0 + 100);
+    env.publish(700_000, T0 + 100);
     assert_eq!(env.feed_state().status, feed::STATUS_LIVE);
 
     // The history ring wraps and stays oldest-first.
     for k in 0..70 {
-        env.set_time(T0 + 20 + k * 3);
-        env.publish(700_000 + k as u32, T0 + 20 + k * 3);
+        env.set_time(T0 + 110 + k * 3);
+        env.publish(700_000 + k as u32, T0 + 110 + k * 3);
     }
     let f = env.feed_state();
     let s: Vec<_> = f.samples().collect();

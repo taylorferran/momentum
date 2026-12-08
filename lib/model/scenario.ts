@@ -87,7 +87,7 @@ export function fitSoccer(diff: number, target: { home: number; away: number }):
 // --- NFL: a normal final margin, spread shrinking with the time left ------------
 
 /** Points a full NFL game's margin spreads by (one standard deviation). */
-const NFL_SD = 13.5
+export const NFL_SD = 13.5
 
 export function nfl(mu: number, left: number): number {
   const s = Math.max(0.5, NFL_SD * Math.sqrt(Math.max(0.0001, left)))

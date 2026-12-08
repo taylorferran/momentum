@@ -1,13 +1,12 @@
 // The shapes the browser sees. Client-safe: no server imports.
 
-export type Venue = 'mentioned' | 'world' | 'polymarket' | 'kalshi'
+export type Venue = 'world' | 'polymarket' | 'kalshi'
 export type LeagueId = 'nfl' | 'nba' | 'nhl' | 'epl'
 export type DataMode = 'live' | 'replay' | 'mock'
 
-/** Display order. Mentioned first, then the Solana venues. */
-export const VENUES: readonly Venue[] = ['mentioned', 'world', 'polymarket', 'kalshi']
+/** Display order: the Solana venues, then Kalshi. */
+export const VENUES: readonly Venue[] = ['world', 'polymarket', 'kalshi']
 export const VENUE_LABEL: Record<Venue, string> = {
-  mentioned: 'Mentioned',
   world: 'World',
   kalshi: 'Kalshi',
   polymarket: 'Polymarket',
@@ -47,33 +46,20 @@ export interface Game {
   homeWin?: number
   /** Sources with markets on this game. World is listed when it names either team. */
   venues?: Venue[]
+  /** The demo game (lib/server/demo.ts): kept off the front page, reached from /demo-market. */
+  demo?: boolean
   /** Each venue's price for each result, from the slate lists (no game page needed). */
   odds?: Partial<Record<Venue, Odds>>
   externalIds: {
     jupiterEventIds: string[]
     kalshiSuffix?: string
-    mentionedMarketIds: string[]
   }
 }
 
-/** Which Mentioned product a word row belongs to. Only `yesno` trades in this app. */
-export type MentionedProduct = 'yesno' | 'most' | 'free-yesno' | 'free-most'
-
-export type MarketKind = 'word' | 'winner' | 'spread' | 'total' | 'prop'
-
-/** LMSR pool behind a Mentioned word. Base units (1e6) as decimal strings. */
-export interface AmmPool {
-  marketId: string
-  wordIndex: number
-  yesQty: string
-  noQty: string
-  b: string
-  feeBps: number
-  rakeBps: number
-}
+export type MarketKind = 'winner' | 'spread' | 'total' | 'prop'
 
 export interface Market {
-  /** `${venue}:${native id}`; words are `mentioned:${marketId}:${wordIndex}` */
+  /** `${venue}:${native id}` */
   id: string
   venue: Venue
   gameId: string
@@ -84,17 +70,17 @@ export interface Market {
   /** Null when the venue has no separate NO side for this row. */
   noPrice: number | null
   volume: number | null
-  /** `closed`: no more trading, not settled yet. `locked`: the word has been said. */
-  status: 'open' | 'closed' | 'locked' | 'resolved'
+  /** `closed`: no more trading, not settled yet. */
+  status: 'open' | 'closed' | 'resolved'
   /** Resolved Yes/No markets only. */
   outcome: boolean | null
   url: string | null
-  amm?: AmmPool
-  product?: MentionedProduct
   /** Where `yesPrice` comes from when it isn't a live quote. */
-  priceBasis?: 'quote' | 'last-trade' | 'share-of-picks'
+  priceBasis?: 'quote' | 'last-trade'
   /** ISO time of the last trade, when the price is one. */
   pricedAt?: string
+  /** ISO time this server last read the quote (winner markets of a watched game): the Feed counts a price only while it is fresh. */
+  readAt?: string
   /** The source names a team but not the game: shown apart, never as this game's market. */
   byTeam?: boolean
   /** How it was tied to this game when the source doesn't name it. */
@@ -116,7 +102,7 @@ export interface FeedEvent {
   id: string
   gameId: string
   at: string
-  kind: 'score' | 'play' | 'move' | 'trade' | 'news' | 'injury' | 'word' | 'status'
+  kind: 'score' | 'play' | 'move' | 'trade' | 'news' | 'injury' | 'status'
   source: Venue | 'espn' | 'news'
   title: string
   detail?: string
@@ -128,9 +114,8 @@ export interface FeedEvent {
   score?: [number, number]
   from?: number
   to?: number
-  /** Dollars, or play tokens when `tokens`. */
+  /** Dollars. */
   amount?: number
-  tokens?: boolean
 }
 
 /** A slice of one price line. Sliced so a new point resends one slice, not the whole line. */
@@ -181,26 +166,6 @@ export interface Headline {
   at: string
 }
 
-/** What's known about one Mentioned word before and during a game. */
-export interface WordIntel {
-  id: string
-  gameId: string
-  label: string
-  headlines: Headline[]
-  player?: { name: string; team: string; status: string | null }
-  past?: { said: number; total: number; recent: boolean[] }
-  /** How often any word landed in this league's recent Yes/No markets. */
-  rate?: { said: number; total: number; markets: number }
-}
-
-export interface ChatMessage {
-  id: string
-  gameId: string
-  name: string
-  text: string
-  at: string
-}
-
 export interface UnifiedPosition {
   id: string
   venue: Venue
@@ -211,7 +176,6 @@ export interface UnifiedPosition {
   /** Context line when the market title alone doesn't say (an event name). */
   subtitle?: string
   side: 'yes' | 'no'
-  word?: string
   contracts: number
   avgPriceUsd: number | null
   markPriceUsd: number | null
@@ -219,42 +183,11 @@ export interface UnifiedPosition {
   costUsd: number | null
   valueUsd: number | null
   pnlUsd: number | null
-  status: 'open' | 'locked' | 'settled' | 'claimable'
-  lockedAt?: string
-  lockSnippet?: string
+  status: 'open' | 'settled' | 'claimable'
   url: string | null
-  product?: MentionedProduct
-  /** Play tokens: shown, never added to a dollar total. */
-  tokens?: boolean
   priceBasis?: 'quote' | 'last-trade'
   /** Why this sits where it does, when that isn't certain ("Matched by team"). */
   note?: string
-}
-
-export type WordStatus = 'waiting' | 'heard' | 'locked' | 'said' | 'not_said'
-
-/** Where one tracked word stands in the broadcast. */
-export interface WordState {
-  id: string
-  gameId: string
-  /** The word's Market id. */
-  marketId: string
-  label: string
-  status: WordStatus
-  count: number
-  threshold: number
-  /** Broadcast or game clock label ("Q4 8:12", "1:04:22"). */
-  clock?: string
-  lockedAt?: string
-  snippet?: string
-}
-
-export interface TranscriptLine {
-  id: string
-  gameId: string
-  seq: number
-  text: string
-  clock?: string
 }
 
 export interface SourceStatus {
@@ -292,13 +225,9 @@ export interface Records {
   games: Record<string, Game>
   markets: Record<string, Market>
   positions: Record<string, UnifiedPosition>
-  words: Record<string, WordState>
-  lines: Record<string, TranscriptLine>
   events: Record<string, FeedEvent>
   series: Record<string, SeriesPart>
   info: Record<string, GameInfo>
-  intel: Record<string, WordIntel>
-  chat: Record<string, ChatMessage>
 }
 
 export interface ViewState extends Records {
@@ -307,7 +236,7 @@ export interface ViewState extends Records {
 
 export type RecordKey = keyof Records
 export const RECORD_KEYS: readonly RecordKey[] = [
-  'games', 'markets', 'positions', 'words', 'lines', 'events', 'series', 'info', 'intel', 'chat',
+  'games', 'markets', 'positions', 'events', 'series', 'info',
 ]
 
 export interface Patch {
@@ -317,5 +246,5 @@ export interface Patch {
 }
 
 export const emptyRecords = (): Records => ({
-  games: {}, markets: {}, positions: {}, words: {}, lines: {}, events: {}, series: {}, info: {}, intel: {}, chat: {},
+  games: {}, markets: {}, positions: {}, events: {}, series: {}, info: {},
 })

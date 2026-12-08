@@ -1,11 +1,11 @@
 'use client'
 
-// Solflare over Wallet Standard, sign-only: the wallet signs, the app broadcasts.
-// Solflare is the one wallet offered for sign-in; a pasted address still works read only.
+// Wallets over Wallet Standard, sign-only: the wallet signs, the app broadcasts.
+// Any Solana wallet that can sign messages and transactions is offered, Solflare
+// first; a pasted address still works read only.
 
 import { getWallets } from '@wallet-standard/app'
 import type { Wallet, WalletAccount } from '@wallet-standard/base'
-import { CLUSTER } from '../amm/config'
 
 const CONNECT = 'standard:connect'
 const DISCONNECT = 'standard:disconnect'
@@ -30,10 +30,11 @@ export const SOLFLARE_URL = 'https://solflare.com/download'
 
 export const isSolflare = (w: Pick<Wallet, 'name'>) => /^solflare\b/i.test(w.name)
 
-/** Solflare, when it's installed and can sign. The only wallet offered for sign-in. */
+/** Every installed Solana wallet that can sign, Solflare first. */
 export function listWallets(): Wallet[] {
-  return getWallets().get().filter((w) => isSolflare(w) &&
+  return getWallets().get().filter((w) =>
     w.chains.some((c) => c.startsWith('solana:')) && CONNECT in w.features && SIGN_MSG in w.features && SIGN_TX in w.features)
+    .sort((a, b) => Number(isSolflare(b)) - Number(isSolflare(a)) || a.name.localeCompare(b.name))
 }
 
 export function onWalletsChange(cb: () => void): () => void {
@@ -67,10 +68,9 @@ export async function signMessage(c: Connected, message: string): Promise<Uint8A
 }
 
 /** Phantom only accepts the non-standard mainnet-beta id; every other wallet takes the standard one. */
-const chainFor = (w: Wallet) =>
-  CLUSTER === 'devnet' ? 'solana:devnet' : w.name === 'Phantom' ? 'solana:mainnet-beta' : 'solana:mainnet'
+const chainFor = (w: Wallet) => (w.name === 'Phantom' ? 'solana:mainnet-beta' : 'solana:mainnet')
 
-/** `chain` overrides the Mentioned cluster: Momentum's own programs are on devnet. */
+/** Mainnet (Polymarket through Jupiter) unless `chain` says devnet: Momentum's own programs are there. */
 export async function signTransaction(c: Connected, tx: Uint8Array, chain?: 'solana:devnet'): Promise<Uint8Array> {
   const [r] = await features(c.wallet)[SIGN_TX].signTransaction({ transaction: tx, account: c.account, chain: chain ?? chainFor(c.wallet) })
   if (!r) throw new Error('The wallet returned no transaction')

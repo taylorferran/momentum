@@ -118,7 +118,6 @@ function Hero() {
   }
   const again = () => { tape.current?.call(null); setRound({ at: 'idle' }) }
 
-  const left = round.at === 'live' ? Math.max(0, Math.ceil((round.ends - performance.now()) / 1000)) : 0
   const ahead = round.at === 'live' && (round.side === 'up' ? live > round.start : live < round.start)
 
   return (
@@ -166,25 +165,46 @@ function Hero() {
             <OpenApp big>Open the app</OpenApp>
           ) : round.at === 'done' ? (
             <>
-              <button onClick={again} className="pill flex h-14 items-center rounded-[14px] px-6 text-[17px] font-semibold">Again</button>
+              <button onClick={again} className="flex h-14 items-center rounded-[14px] bg-tint/[0.06] px-6 text-[17px] font-semibold text-ink ring-1 ring-tint/15 transition-colors hover:bg-tint/[0.1] hover:ring-tint/25">Again</button>
               <OpenApp big>Trade it for real</OpenApp>
             </>
           ) : (
-            (['up', 'down'] as const).map((side) => {
-              const picked = round.at === 'live' && round.side === side
-              return (
-                <button key={side} onClick={() => call(side)} disabled={round.at === 'live' || !ready}
-                  className={clsx('flex h-14 min-w-[136px] items-center justify-center gap-2 rounded-[14px] px-7 text-[18px] font-bold tabular-nums transition-opacity',
-                    side === 'up' ? 'pill-yes' : 'pill-no', round.at === 'live' && !picked && 'opacity-30', picked && 'ring-2 ring-ink')}>
-                  {side === 'up' ? '▲ Up' : '▼ Down'}{picked && <span className="opacity-70">· {left}</span>}
-                </button>
-              )
-            })
+            (['up', 'down'] as const).map((side) => <CallKey key={side} side={side} onClick={() => call(side)} disabled={round.at === 'live' || !ready}
+              state={round.at !== 'live' ? 'open' : round.side === side ? 'picked' : 'other'} left={round.at === 'live' ? Math.max(0, round.ends - performance.now()) : 0} />)
           )}
         </div>
       </div>
       <ScrollCue />
     </section>
+  )
+}
+
+/**
+ * Up or Down: the same dark key as the way into the app, with the direction in
+ * a green or red tile. Once called, the picked key keeps its colour and drains
+ * along its foot over the five seconds; the other steps back.
+ */
+function CallKey({ side, onClick, disabled, state, left }: { side: Side; onClick: () => void; disabled: boolean; state: 'open' | 'picked' | 'other'; left: number }) {
+  const up = side === 'up'
+  return (
+    <button onClick={onClick} disabled={disabled} aria-pressed={state === 'picked'}
+      className={clsx('group relative flex h-14 min-w-[150px] items-center gap-4 overflow-hidden rounded-[14px] bg-tint/[0.06] pl-2 pr-6 text-[17px] font-semibold text-ink ring-1 transition-[opacity,background-color,box-shadow] duration-200',
+        state === 'picked' ? (up ? 'ring-up/60' : 'ring-down/60') : 'ring-tint/15',
+        state === 'open' && 'enabled:hover:bg-tint/[0.1] enabled:hover:ring-tint/25 disabled:opacity-50',
+        state === 'other' && 'opacity-35')}>
+      <span aria-hidden className={clsx('grid size-10 place-items-center rounded-[10px] text-on-accent', up ? 'bg-up' : 'bg-down')}>
+        <svg viewBox="0 0 24 24" className={clsx('size-5 transition-transform duration-200', state === 'open' && (up ? 'group-enabled:group-hover:-translate-y-0.5' : 'group-enabled:group-hover:translate-y-0.5'))}
+          fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+          <path d={up ? 'M12 19V5M5.5 11.5 12 5l6.5 6.5' : 'M12 5v14M5.5 12.5 12 19l6.5-6.5'} />
+        </svg>
+      </span>
+      {up ? 'Up' : 'Down'}
+      {state === 'picked' && <span className="ml-auto pl-2 tabular-nums text-muted">{Math.ceil(left / 1000)}s</span>}
+      {state === 'picked' && (
+        <span aria-hidden className={clsx('absolute inset-x-0 bottom-0 h-[3px] origin-left transition-transform duration-100 ease-linear', up ? 'bg-up' : 'bg-down')}
+          style={{ transform: `scaleX(${left / CALL_MS})` }} />
+      )}
+    </button>
   )
 }
 
@@ -339,43 +359,6 @@ function PlayDemo({ active }: { active: boolean }) {
   )
 }
 
-const LOCK_MS = [550, 600, 3000] as const
-function LockDemo({ active }: { active: boolean }) {
-  const { step } = usePlay(LOCK_MS, active)
-  return (
-    <Card title="Your bet on World">
-      <div className="mt-4 flex items-center justify-between rounded-[16px] bg-tint/[0.05] p-4" style={lift(20)}>
-        <div>
-          <p className="text-[16px] font-semibold">140 Bills Yes</p>
-          <p className="text-[13px] text-muted">Bought at 38¢ ($53.20)</p>
-        </div>
-        <div className="text-right">
-          <p className="text-[13px] text-muted">Now</p>
-          <p className="text-[22px] font-semibold tabular-nums">70¢</p>
-        </div>
-      </div>
-      <div style={lift(44)} className={clsx('mt-3 flex h-12 items-center justify-center rounded-[14px] text-[15px] font-semibold transition-all duration-300', step >= 1 ? 'pill-accent' : 'pill text-second')}>
-        {step >= 1 ? 'Shorted 140 here at 70¢' : 'Short 140 here at 70¢'}
-      </div>
-      <div className={clsx('mt-auto grid grid-cols-2 gap-2 pt-3 transition-all duration-300 [transform-style:preserve-3d]', step >= 2 ? 'opacity-100' : 'translate-y-2 opacity-0')}>
-        <Outcome title="Bills win" world={86.8} here={-42} z={64} />
-        <Outcome title="Bills lose" world={-53.2} here={98} z={84} />
-      </div>
-    </Card>
-  )
-}
-
-function Outcome({ title, world, here, z }: { title: string; world: number; here: number; z: number }) {
-  return (
-    <div style={lift(z)} className="rounded-[16px] bg-raised p-3.5 ring-1 ring-tint/10">
-      <p className="text-[13px] font-medium text-muted">{title}</p>
-      <p className="mt-2 flex justify-between text-[13px] tabular-nums"><span className="text-muted">World</span><span className={world > 0 ? 'text-up' : 'text-down'}>{money(world, true)}</span></p>
-      <p className="flex justify-between text-[13px] tabular-nums"><span className="text-muted">Here</span><span className={here > 0 ? 'text-up' : 'text-down'}>{money(here, true)}</span></p>
-      <p className="mt-2 border-t border-line pt-2 text-[20px] font-semibold tabular-nums text-up">{money(world + here, true)}</p>
-    </div>
-  )
-}
-
 function Fig({ label, tone, children }: { label: string; tone?: 'up' | 'down'; children: ReactNode }) {
   return (
     <div className="rounded-[14px] bg-tint/[0.04] px-3 py-2.5">
@@ -456,7 +439,6 @@ const FEATURES = [
   { id: 'swing', kicker: 'Swing', title: <>Up or down. <V>Five minutes.</V></>, sub: 'Call where a team’s win chance goes next. Right call, and it pays the moment the window closes.', Demo: SwingDemo },
   { id: 'perps', kicker: 'Perps', title: <>Ride the <V>run.</V></>, sub: 'Go long or short a team’s win chance at up to 5x. Close whenever you like, no waiting for the whistle.', Demo: PerpsDemo },
   { id: 'play', kicker: 'On a play', title: <>Out on the <V>touchdown.</V></>, sub: 'Set an order to fire on a play. It closes the second they score.', Demo: PlayDemo },
-  { id: 'lock', kicker: 'Lock profit', title: <>Lock in the <V>win.</V></>, sub: 'Up on a bet on World or Polymarket? Short it here and you win either way.', Demo: LockDemo },
 ] as const
 
 function Feature({ kicker, title, sub, Demo, flip }: { kicker: string; title: ReactNode; sub: string; Demo: (p: { active: boolean }) => ReactNode; flip: boolean }) {

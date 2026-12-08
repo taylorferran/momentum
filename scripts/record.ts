@@ -1,5 +1,5 @@
-// Record a real game into a replay fixture: scores, prices, pools, word locks and
-// transcript lines, as the live hub sees them.
+// Record a real game into a replay fixture: scores, plays and prices, as the live
+// hub sees them.
 //
 //   pnpm record <game-id> [wallet] [out.json]      Ctrl-C to stop and write
 //
@@ -24,7 +24,7 @@ async function main() {
 
   const hub = new LiveHub()
   hub.watchSlate()
-  if (wallet) hub.watchWallet(wallet, null)
+  if (wallet) hub.watchWallet(wallet)
   console.log('Waiting for the slate')
   const give = Date.now() + 60_000
   while (!hub.records(null, null).games[id]) {
@@ -38,7 +38,7 @@ async function main() {
   const started = Date.now()
   const markets = new Map(Object.values(first.markets).map((m) => [m.id, m]))
   const events: import('../lib/replay/fixture').FixtureEvent[] = []
-  const seenLines = new Set(Object.keys(first.lines))
+  const seenEvents = new Set(Object.keys(first.events))
   let prev = first
   console.log(`Recording ${id}: ${markets.size} markets, ${Object.keys(first.positions).length} positions`)
 
@@ -54,24 +54,21 @@ async function main() {
       if (!markets.has(m.id)) continue
       const o = prev.markets[m.id]
       if (!o) continue
-      if (m.amm && o.amm && (m.amm.yesQty !== o.amm.yesQty || m.amm.noQty !== o.amm.noQty)) {
-        events.push({ t, type: 'amm', marketId: m.id, yesQty: m.amm.yesQty, noQty: m.amm.noQty })
-      } else if (!m.amm && m.yesPrice !== null && m.yesPrice !== o.yesPrice && m.status !== 'resolved') {
+      if (m.yesPrice !== null && m.yesPrice !== o.yesPrice && m.status !== 'resolved') {
         events.push({ t, type: 'price', marketId: m.id, yes: m.yesPrice, no: m.noPrice })
       }
-      const w = now.words[m.id], ow = prev.words[m.id]
-      const hit = (s?: string) => s === 'heard' || s === 'locked' || s === 'said'
-      if (w && hit(w.status) && !hit(ow?.status)) events.push({ t, type: 'lock', marketId: m.id, snippet: w.snippet, clock: w.clock })
       if (m.status === 'closed' && o.status === 'open') events.push({ t, type: 'close', marketId: m.id })
       if (m.status === 'resolved' && o.status !== 'resolved' && m.outcome !== null) events.push({ t, type: 'resolve', marketId: m.id, outcome: m.outcome })
     }
-    for (const l of Object.values(now.lines).sort((x, y) => x.seq - y.seq)) {
-      if (seenLines.has(l.id)) continue
-      seenLines.add(l.id)
-      events.push({ t, type: 'line', gameId: id, text: l.text, clock: l.clock })
+    // Scores and plays from the scoreboard; price moves are rebuilt from the prices.
+    for (const e of Object.values(now.events).sort((x, y) => x.at.localeCompare(y.at))) {
+      if (seenEvents.has(e.id) || (e.kind !== 'score' && e.kind !== 'play' && e.kind !== 'status')) continue
+      seenEvents.add(e.id)
+      const { gameId: _, ...event } = e
+      events.push({ t, type: 'feed', gameId: id, event, moment: e.kind === 'score' })
     }
     // Keep the last known record of anything momentarily missing from a poll.
-    prev = { ...now, markets: { ...prev.markets, ...now.markets }, words: { ...prev.words, ...now.words } }
+    prev = { ...now, markets: { ...prev.markets, ...now.markets } }
   }
   const timer = setInterval(sample, SAMPLE_MS)
 

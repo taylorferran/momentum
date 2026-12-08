@@ -2,9 +2,9 @@
 
 import clsx from 'clsx'
 import { useMemo, useState } from 'react'
-import type { Game, Market, MentionedProduct, UnifiedPosition, Venue } from '@/lib/model/types'
+import type { Game, Market, UnifiedPosition, Venue } from '@/lib/model/types'
 import { VENUES, VENUE_LABEL } from '@/lib/model/types'
-import { ago, cents, compact, displayWord } from '@/lib/model/format'
+import { ago, cents, compact } from '@/lib/model/format'
 import { useLive } from '@/lib/client/live'
 import type { Point } from '@/lib/model/series'
 import { movers } from '@/lib/model/affects'
@@ -12,14 +12,9 @@ import { Sparkline } from './screens/charts'
 import { Chip, ChipRow } from './kit'
 import { OutLink, VenueIcon, VenueTag, Tick } from './ui'
 
-const KIND_ORDER = { word: 0, winner: 1, spread: 2, total: 3, prop: 4 } as const
+const KIND_ORDER = { winner: 0, spread: 1, total: 2, prop: 3 } as const
 const FIRST = 6
 
-export const PRODUCT_LABEL: Record<MentionedProduct, string> = {
-  yesno: 'Yes or No', most: 'Most said', 'free-yesno': 'Free play', 'free-most': 'Free play, most said',
-}
-const PRODUCTS: readonly MentionedProduct[] = ['yesno', 'most', 'free-yesno', 'free-most']
-const SOURCE: Partial<Record<Venue, string>> = { mentioned: 'mentioned', world: 'world', polymarket: 'polymarket', kalshi: 'kalshi' }
 
 export function Discover({ game, markets, positions, onTrade }: {
   game: Game; markets: Market[]; positions: UnifiedPosition[]; onTrade: (marketId: string, side: 'yes' | 'no') => void
@@ -54,15 +49,14 @@ export function Discover({ game, markets, positions, onTrade }: {
       )}
       <div className="space-y-4">
         {shown.filter((v) => !only || v === only).map((v) => {
-          const source = state?.meta.sources.find((s) => s.id === SOURCE[v])
+          const source = state?.meta.sources.find((s) => s.id === v)
           const list = by.get(v)!
           return (
             <section key={v} aria-label={VENUE_LABEL[v]} className="flat rounded-[20px] p-4 md:p-5">
               <VenueTag venue={v} />
               {source?.state === 'error' && <p className="py-2.5 text-xs text-muted">{VENUE_LABEL[v]} isn’t answering right now, so this may be out of date.</p>}
               {!list.length && source?.state !== 'error' && <p className="py-3 text-sm text-muted">{v === 'world' ? 'Reading World’s markets from Solana.' : 'Nothing open right now.'}</p>}
-              {v === 'mentioned' ? <Mentioned list={list} onTrade={onTrade} />
-                : v === 'world' ? <World list={list} />
+              {v === 'world' ? <World list={list} />
                 : <Rows list={list} render={(m) => (v === 'polymarket' && live ? <PolymarketRow m={m} onTrade={onTrade} /> : <OutsideRow m={m} />)} />}
             </section>
           )
@@ -86,25 +80,6 @@ function Rows({ list, render }: { list: Market[]; render: (m: Market) => React.R
   )
 }
 
-function Mentioned({ list, onTrade }: { list: Market[]; onTrade: (id: string, side: 'yes' | 'no') => void }) {
-  return (
-    <div className="space-y-4">
-      {PRODUCTS.map((p) => {
-        const rows = list.filter((m) => (m.product ?? 'yesno') === p)
-        if (!rows.length) return null
-        return (
-          <div key={p}>
-            <h3 className="pt-3 text-xs font-medium text-muted">
-              {PRODUCT_LABEL[p]}{p === 'yesno' && rows.every((m) => m.status !== 'open') && ', trading has closed'}
-            </h3>
-            <Rows list={rows} render={(m) => (p === 'yesno' ? <WordRow m={m} onTrade={onTrade} /> : <MentionedLinkRow m={m} />)} />
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
 function World({ list }: { list: Market[] }) {
   const game = list.filter((m) => !m.byTeam)
   const team = list.filter((m) => m.byTeam)
@@ -119,29 +94,6 @@ function World({ list }: { list: Market[] }) {
         </div>
       )}
     </>
-  )
-}
-
-function WordRow({ m, onTrade }: { m: Market; onTrade: (id: string, side: 'yes' | 'no') => void }) {
-  const open = m.status === 'open' && !!m.amm
-  return (
-    <div className="flex items-center gap-3 py-2.5">
-      <VenueIcon venue={m.venue} label />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[15px] font-medium">{displayWord(m.title)}</p>
-        <p className="text-xs text-muted">
-          {m.status === 'locked' ? 'Already said' : m.status === 'closed' ? 'Trading closed' : m.volume !== null ? `$${compact(m.volume)} traded` : 'Will it be said?'}
-        </p>
-      </div>
-      {(['yes', 'no'] as const).map((side) => (
-        <button key={side} disabled={!open} onClick={() => onTrade(m.id, side)}
-          aria-label={`Buy ${side === 'yes' ? 'Yes' : 'No'} on ${displayWord(m.title)}`}
-          className={clsx('h-10 w-[76px] rounded-[12px] text-sm font-medium tabular-nums sm:w-[88px]',
-            open ? side === 'yes' ? 'pill-yes' : 'pill-no' : 'bg-tint/[0.05] text-dim')}>
-          {side === 'yes' ? 'Yes' : 'No'} <Tick k={cents(side === 'yes' ? m.yesPrice : m.noPrice)}>{cents(side === 'yes' ? m.yesPrice : m.noPrice)}</Tick>
-        </button>
-      ))}
-    </div>
   )
 }
 
@@ -167,24 +119,6 @@ function PolymarketRow({ m, onTrade }: { m: Market; onTrade: (id: string, side: 
           </button>
         )
       })}
-    </div>
-  )
-}
-
-/** A word from a Mentioned product this screen shows but doesn't trade. */
-function MentionedLinkRow({ m }: { m: Market }) {
-  const most = m.product === 'most' || m.product === 'free-most'
-  return (
-    <div className="flex items-center gap-3 py-2.5">
-      <VenueIcon venue={m.venue} label />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[15px] font-medium">{displayWord(m.title)}</p>
-        <p className="text-xs text-muted">
-          {most ? 'Share of picks' : 'Chance of being said'}{m.product === 'most' && m.volume !== null ? `, $${compact(m.volume)} picked` : ''}
-        </p>
-      </div>
-      <Tick k={cents(m.yesPrice)} className="px-1 text-lg font-medium tabular-nums">{m.yesPrice === null ? '-' : `${Math.round(m.yesPrice * 100)}%`}</Tick>
-      <OutLink url={m.url} label={m.status === 'open' ? (most ? 'Pick' : 'Play') : 'Open'} />
     </div>
   )
 }
@@ -234,7 +168,7 @@ export function Movers({ game, markets, lines }: { game: Game; markets: Market[]
       <ul className="scrollbar-hide -mx-4 mt-2 flex gap-2.5 overflow-x-auto px-4 py-1">
         {list.map(({ market: m, change }) => (
           <li key={m.id} className="flat w-52 shrink-0 rounded-[20px] p-4">
-            <p className="flex items-center gap-2 text-sm font-medium"><VenueIcon venue={m.venue} label /><span className="truncate">{m.kind === 'word' ? displayWord(m.title) : m.title}</span></p>
+            <p className="flex items-center gap-2 text-sm font-medium"><VenueIcon venue={m.venue} label /><span className="truncate">{m.title}</span></p>
             <div className="mt-3 flex items-end justify-between gap-2">
               <p><Tick k={cents(m.yesPrice)} className="text-[24px] font-medium tabular-nums">{cents(m.yesPrice)}</Tick><span className="block text-xs text-muted tabular-nums" suppressHydrationWarning>{change > 0 ? '+' : '-'}{Math.round(Math.abs(change) * 100)}¢ {since(m, game)}</span></p>
               <Sparkline pts={lines.get(m.id) ?? []} />

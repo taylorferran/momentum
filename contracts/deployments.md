@@ -17,9 +17,9 @@ Deployed 2026-12-02 (about 23:45 UTC) from the source in this folder. **Initiali
 | Program | Program id | ProgramData | Size | Deploy slot | Deploy signature |
 |---|---|---|---|---|---|
 | `gusdc` | `84RWTE3Xw1a8LCrPwKzzbWAR4adJc6tKqw8uDRdFTRd5` | `DZVnXdxybCnSbyG5WeC9Lf5gTEsyXp5jmXV1AMgkaYzD` | 236,272 | 528833165 | `4ktfEkbZTKTFGX1btmv8JeByyodwx6y5SMZQzNMzZi71DM99NggBWKZbbsCkxW8RKiK368rze2YXwpt36hiv8zoJ` |
-| `feed` | `Pui25hqNnTZ8sdGA6GBw11665xsv5YSo9nWowdRJvoq` | `H7rUKRXpjeS8Mem86cLZ8aj9kuy8d7hsXsGR92FyXxF5` | 222,600 (upgraded 2026-12-05) | 528833227 | `3NuoCTar2epuPiT6ssYSU4MJm7QidHvyZabnzGCEUeA6gtdTz5aUPSYQAsMa7GHQfX1s77GDBMVGFvYAFLQKRGDp` |
-| `swing` | `H7VW6T8jsuyPAbmxYUwvZ1KAkCGCg5qtDehuCQ2AsSPT` | `5nzzVTA4hmtWtJ4fxPLTwSzWmwcGH8fxBtCb92QH4SJb` | 600,360 (upgraded 2026-12-06) | 528833126 | `3uYR3i3R45xMGjm2eRh92CGLmePneRcNegYzxJJyv5HKyVNCQ1uFRM1cox1CYesZv2tyQ1U1e1TUeCfa9NtGN46V` |
-| `perps` | `CCPm6x1yEfSi3GWrwXVJr81K68BdXoE7yh2b3hpVBgwg` | `BjBRUeCf2eXzcaiDoE1Wfy6FMcNtZjGm4Aw3R6eBdkAL` | 620,464 (upgraded 2026-12-06) | 528833303 | `2iKwYfCkUViyjfSSwwmAAqntY4XL4mzxPTv1rBFy1kPGKjmScLBqEMW2Chv29TRixD8vXCworrE3r3PStpxqxVHz` |
+| `feed` | `Pui25hqNnTZ8sdGA6GBw11665xsv5YSo9nWowdRJvoq` | `H7rUKRXpjeS8Mem86cLZ8aj9kuy8d7hsXsGR92FyXxF5` | 241,512 (upgraded 2026-12-07, slot 530475186) | 528833227 | `3NuoCTar2epuPiT6ssYSU4MJm7QidHvyZabnzGCEUeA6gtdTz5aUPSYQAsMa7GHQfX1s77GDBMVGFvYAFLQKRGDp` |
+| `swing` | `H7VW6T8jsuyPAbmxYUwvZ1KAkCGCg5qtDehuCQ2AsSPT` | `5nzzVTA4hmtWtJ4fxPLTwSzWmwcGH8fxBtCb92QH4SJb` | 578,176 (upgraded 2026-12-07, slot 530568247) | 528833126 | `3uYR3i3R45xMGjm2eRh92CGLmePneRcNegYzxJJyv5HKyVNCQ1uFRM1cox1CYesZv2tyQ1U1e1TUeCfa9NtGN46V` |
+| `perps` | `CCPm6x1yEfSi3GWrwXVJr81K68BdXoE7yh2b3hpVBgwg` | `BjBRUeCf2eXzcaiDoE1Wfy6FMcNtZjGm4Aw3R6eBdkAL` | 631,616 (upgraded 2026-12-07, slot 530475385) | 528833303 | `2iKwYfCkUViyjfSSwwmAAqntY4XL4mzxPTv1rBFy1kPGKjmScLBqEMW2Chv29TRixD8vXCworrE3r3PStpxqxVHz` |
 
 The program keypairs are `target/deploy/<program>-keypair.json` (gitignored; back them up). Upgrades need only the upgrade authority, not these.
 
@@ -30,9 +30,26 @@ The program keypairs are `target/deploy/<program>-keypair.json` (gitignored; bac
 | Program | SHA-256 of `target/deploy/<program>.so` |
 |---|---|
 | `gusdc` | `20a297933e3570824b0e2234a9d6f5a9d6f899caa0166fce1916832245e664e0` |
-| `feed` | `afb25292287ac15088f093198b38dc8360f6fc586a209748273c761d52081265` (2026-12-05) |
-| `swing` | `f5a2a4685c147214e801ce0c35c690a404670fd3e4947cfa2c95f0cc52bad958` (2026-12-06) |
-| `perps` | `2ac6046216bbd9a6f0724b94c65703c96020461450b01aba3319c942c7262098` (2026-12-06) |
+| `feed` | `32f53b7010cb2de33a0ffdafbcae55a214b3c6428419e38ebb077ab18f5cb96e` (2026-12-07) |
+| `swing` | `9b5d5c6ac17968198a81981e4cd817f6ee206429bee5620ed291e30ea46cba8c` (2026-12-07, the clock's drift) |
+| `perps` | `979c06d2f4b722bb2d74015fe4723e36faaca4b85373b9cd6dbfaabdcef59657` (2026-12-07) |
+
+### IDLs on chain
+
+Uploaded 2026-12-07 with `anchor idl init`, so explorers decode every instruction and account. After an upgrade, `anchor idl upgrade -f target/idl/<program>.json <program id> --provider.cluster devnet`.
+
+| Program | IDL account |
+|---|---|
+| `gusdc` | `3nGbcArN3EUZnNGNk5tpUQwuAerUt8YDPMA2Z7APZsM7` |
+| `feed` | `DpC5p3oiBcpDFfDNnBhiBVDmxCW5XGKrKUuXh2RLBruE` |
+| `swing` | `6TnnrHvWcHJz3se3pigqs8mKZDnmdoeREeRKLWqxtGfG` |
+| `perps` | `AWe8y6K79nqHwwRLLoQeihE2APhZFjJNKqU8GwnJdiW6` |
+
+### Upgrade of 2026-12-07
+
+- **Feed:** `publish` takes each venue's reading (venue, price, read time) and the program takes the median itself. Order books count for 20 s and World's last trade for 60 s; a publish without fresh Polymarket and Kalshi prices is refused, and the TWAP must sit inside the last minute's samples. Every publish emits `ReadingsPublished` with its inputs.
+- **Perps:** taker orders (anything but post-only) must be co-signed by the relay key (`RELAYER`, Kora's fee payer `4BaPFEgJ6iL6cu5UvAYa9Cg89ySZXGF7QAT29vCGbu9G`), so the relay's speed bump can't be skipped; a new position needs a Feed published within 60 s. Event triggers cost a premium paid up front to the house (its `trigger_rates` per spline, set by `set_trigger_rates`), run 15 minutes, can't be armed while the Feed is halted, and wait for the next play if nothing filled instead of being spent.
+- **Swing:** taker orders are relay co-signed too; `close_window` returns a decided, empty window's rent to the keeper. The word-market instructions are gone (their account fields are renamed `reserved_*`, same layout).
 
 ### Fixed addresses (derived, created on initialise)
 
@@ -119,4 +136,6 @@ A binary larger than the program account needs `solana program extend <program-i
 | 2026-12-05 | devnet | Upgrade `feed` (the Momentum line): `create_feed` takes outcome 3, the share, and `finalize` lets only the share settle at 500_000 (a draw). Program account extended by the CLI to 222,600 bytes. Slot 529741484, signature `2TWkYUUH9r3gujUPPhMZ9RVtJsDxAjwmdLJbHTLVRrcJ9xvAAynpdkAWFENDUuYDfkWQmxBv4tkpEbHjmiFbQAJq`; the deployed bytes match `target/deploy/feed.so` (sha256 `afb25292…81265`). IDL unchanged but for one doc comment |
 | 2026-12-06 | devnet | Upgrade `swing` (a tie refunds both sides): `resolve` makes a window whose final TWAP is within `TIE_PPM` (500 ppm, 0.05 on the screen's 0 to 100 scale) of its price to beat 50/50 (`STATUS_HALF`, 50¢ a share either side) instead of Up. Program account extended by the CLI to 600,360 bytes. Slot 530053236, signature `2PSj6GDrVWhJeaPouX2bkRdgyLNmtJEyis3JuyJzMFAf7tCF8p6BWA5JByusW5wBx1tvyvUmr7XUcLPAqjaPQirH`; the deployed bytes match `target/deploy/swing.so` (sha256 `f5a2a468…bad958`). IDL unchanged but for one doc comment. Windows resolved before this slot keep the old rule |
 | 2026-12-06 | devnet | Upgrade `perps` (triggers at the goal): `trigger_conditional` fires an event trigger while the Feed is halted, and lets it open a position then, so the bot sends it in the same transaction as the `play` and it fills against the book as it stood before the goal. TP/SL still wait for a Live Feed; plain orders still can't open while halted. Slot 530061490, signature `25VTWYTJx2wqUTYDAM1Vi6mCdxJjebvcZe7eKvKDmiaJax3pv4YHFtAQsNtBYNAKfoWA9b8o79cm3ipAXrR7sMff`; the deployed bytes match `target/deploy/perps.so` (sha256 `2ac60462…262098`). IDL unchanged but for one doc comment |
-| 2026-12-06 | devnet | Drill: `nfl-2026-12-13-chi-mia` given a pretend home goal (`pnpm goal:drill`), so its devnet score is 1-0 for good. Don't use that game for anything else |
+| 2026-12-06 | devnet | Drill: `nfl-2026-12-13-chi-mia` given a pretend home goal (`pnpm goal:drill`), so its devnet score moves for good (3-0 after the drills of 2026-12-07). Don't use that game for anything else |
+| 2026-12-07 | devnet | Upgrade `feed`, `swing`, `perps` (slots 530475186, 530475272, 530475385; see "Upgrade of 2026-12-07" above): readings with read times and the median on chain, relay co-signed takers, trigger premium and arming rules, `close_window`. IDLs uploaded on chain |
+| 2026-12-07 | devnet | Upgrade `swing` (the clock's drift, `docs/contracts.md` §5): `record_beat(drift_ppm)` is signed by the keeper or the oracle and sets the price to beat to the start's TWAP plus the drift, capped at 50,000 ppm and recorded within 90 s of the start (else `resolve_invalid` makes the window 50/50). The drift is kept in `SwingMarket.drift_ppm`, carved from `reserved_c`, so the layout is unchanged and older windows read 0. `BeatRecorded` gains `start_ppm` and `drift_ppm`. Program account extended by the CLI to 578,176 bytes. Slot 530568247, signature `3eQzKDLwpCfTh3QVHLkWVJxbPxYJGdKwq4X8e6ZeSYCM6Gbg8GoKAFn8N74GvoLFk6tmHutncThwCY9AgdBpFNdK`; the deployed bytes match `target/deploy/swing.so` (checked with `solana program dump`). IDL upgraded on chain. A bot older than this upgrade can't record a price to beat: its windows resolve 50/50 |

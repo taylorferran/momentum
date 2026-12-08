@@ -1,5 +1,5 @@
 // Writes fixtures/replay-nfl-kc-buf.json: the SCRIPTED demo game. The matchup,
-// score and commentary are invented, every matchup on its slate is off the real
+// score and prices are invented, every matchup on its slate is off the real
 // calendar for those days, and the UI labels it as scripted. `pnpm record` makes a
 // fixture from a real game instead.
 
@@ -15,7 +15,7 @@ const S = 1000
 
 const game = (id: string, league: LeagueId, away: string, home: string, startsAt: string, extra: object = {}) => ({
   id, league, away: T(league, away), home: T(league, home), startsAt, status: 'scheduled' as const,
-  externalIds: { jupiterEventIds: [], mentionedMarketIds: [] }, ...extra,
+  externalIds: { jupiterEventIds: [] }, ...extra,
 })
 
 const games: Fixture['games'] = [
@@ -29,20 +29,6 @@ const games: Fixture['games'] = [
   game('nfl-2026-12-07-nyg-sea', 'nfl', 'nyg', 'sea', '2026-12-08T01:15:00.000Z'),
 ]
 
-const MKT = '1796590000001'
-/** Pool for a target YES price: q_yes - q_no = b * ln(p / (1 - p)). */
-const pool = (wordIndex: number, p: number) => {
-  const b = 60_000_000
-  const d = Math.round(b * Math.log(p / (1 - p)))
-  return {
-    marketId: MKT, wordIndex, b: String(b), feeBps: 100, rakeBps: 100,
-    yesQty: String(40_000_000 + Math.max(d, 0)), noQty: String(40_000_000 + Math.max(-d, 0)),
-  }
-}
-const word = (i: number, label: string, p: number, volume: number): Fixture['markets'][number] => ({
-  id: `mentioned:${MKT}:${i}`, venue: 'mentioned', gameId: FOCUS, kind: 'word', title: label,
-  yesPrice: p, noPrice: 1 - p, volume, status: 'open', outcome: null, url: null, amm: pool(i, p),
-})
 const URL_OF = { world: 'https://world.xyz', polymarket: 'https://jup.ag/prediction', kalshi: 'https://kalshi.com/markets/kxnflgame' }
 const outside = (
   venue: 'world' | 'polymarket' | 'kalshi', id: string, gameId: string, kind: 'winner' | 'spread' | 'total' | 'prop',
@@ -53,14 +39,10 @@ const outside = (
 })
 const round = (n: number) => Math.round(n * 1000) / 1000
 
-const W = { blitz: 0, fumble: 1, overtime: 2, playoffs: 3, snow: 4, mvp: 5 }
-const wid = (k: keyof typeof W) => `mentioned:${MKT}:${W[k]}`
 const K = { buf: 'world:DEMO-GAME-BUF', kc: 'world:DEMO-GAME-KC', over: 'world:DEMO-TOTAL-44', spread: 'world:DEMO-SPREAD-BUF3' }
 const P = { buf: 'polymarket:DEMO-ML-BUF', kc: 'polymarket:DEMO-ML-KC', under: 'polymarket:DEMO-U475', kcSpread: 'polymarket:DEMO-KC25' }
 
 const markets: Fixture['markets'] = [
-  word(W.blitz, 'Blitz', 0.71, 148), word(W.fumble, 'Fumble', 0.55, 203), word(W.overtime, 'Overtime', 0.34, 176),
-  word(W.playoffs, 'Playoffs', 0.48, 92), word(W.snow, 'Snow', 0.62, 61), word(W.mvp, 'MVP', 0.29, 84),
   outside('world', 'DEMO-GAME-BUF', FOCUS, 'winner', 'BUF Bills win', 0.38, 842_000, { pick: 'home' }),
   outside('world', 'DEMO-GAME-KC', FOCUS, 'winner', 'KC Chiefs win', 0.62, 911_000, { pick: 'away' }),
   outside('world', 'DEMO-TOTAL-44', FOCUS, 'total', 'KC@BUF Over 43.5', 0.46, 120_400, { pick: 'over', line: 43.5 }),
@@ -77,9 +59,6 @@ const markets: Fixture['markets'] = [
 ]
 
 const holdings: Fixture['holdings'] = [
-  { id: 'h1', marketId: wid('blitz'), side: 'yes', contracts: 14.1, costUsd: 9.4 },
-  { id: 'h2', marketId: wid('fumble'), side: 'yes', contracts: 16.8, costUsd: 8.2 },
-  { id: 'h3', marketId: wid('overtime'), side: 'no', contracts: 9.5, costUsd: 6 },
   { id: 'h4', marketId: K.buf, side: 'yes', contracts: 60, costUsd: 25.8 },
   { id: 'h5', marketId: K.over, side: 'yes', contracts: 40, costUsd: 18 },
   { id: 'h6', marketId: P.kcSpread, side: 'yes', contracts: 25, costUsd: 12.75 },
@@ -88,48 +67,20 @@ const holdings: Fixture['holdings'] = [
 ]
 
 const ev: FixtureEvent[] = []
-const line = (s: number, clock: string, text: string) => ev.push({ t: s * S, type: 'line', gameId: FOCUS, text, clock })
 const score = (s: number, away: number, home: number, period: string, clock: string, possession?: 'home' | 'away', status: 'live' | 'final' = 'live') =>
   ev.push({ t: s * S, type: 'score', gameId: FOCUS, status, score: { away, home, period, clock, ...(possession ? { possession } : {}) } })
-const lock = (s: number, k: keyof typeof W, clock: string, snippet: string) => {
-  ev.push({ t: s * S, type: 'lock', marketId: wid(k), clock, snippet })
-  ev.push({ t: (s + 5) * S, type: 'resolve', marketId: wid(k), outcome: true })
-}
-
-// Commentary and score
-line(2, 'Q4 6:12', 'Buffalo ball, first and ten at their own thirty-one, down three.')
-line(8, 'Q4 5:58', 'Quick throw to the flat, gets about four before he is wrapped up.')
+// Score
 score(8, 20, 17, 'Q4', '5:58', 'home')
-line(14, 'Q4 5:31', 'Second and six. They are bringing extra men up to the line here.')
-line(20, 'Q4 5:24', 'Here comes the blitz, and he gets it away just in time for a first down!')
-lock(20, 'blitz', 'Q4 5:24', 'Here comes the blitz, and he gets it away just in time for a first down!')
 score(20, 20, 17, 'Q4', '5:24', 'home')
-line(30, 'Q4 4:50', 'Into Kansas City territory now and this crowd knows what it means.')
-line(38, 'Q4 4:22', 'Play action, he has a man over the middle, down to the eighteen-yard line.')
 score(38, 20, 17, 'Q4', '4:22', 'home')
-line(46, 'Q4 3:49', 'First and goal. Handed off, and he is stopped a yard short.')
-line(54, 'Q4 3:12', 'Touchdown Buffalo! Straight up the middle and the stadium is shaking.')
 score(54, 20, 23, 'Q4', '3:12', 'home')
 score(58, 20, 24, 'Q4', '3:12', 'away')
-line(62, 'Q4 3:12', 'Extra point is good, so it is twenty-four to twenty, Bills by four.')
-line(72, 'Q4 2:58', 'Kansas City starts at the twenty-five with two timeouts in hand.')
-line(80, 'Q4 2:31', 'Caught along the sideline, out of bounds at midfield.')
 score(80, 20, 24, 'Q4', '2:31', 'away')
-line(90, 'Q4 2:04', 'A win today all but puts Buffalo in the playoffs, and they can feel it.')
-lock(90, 'playoffs', 'Q4 2:04', 'A win today all but puts Buffalo in the playoffs, and they can feel it.')
 score(90, 20, 24, 'Q4', '2:00', 'away')
-line(102, 'Q4 1:41', 'Screen pass, he has blockers, and he is brought down at the thirty.')
-line(110, 'Q4 1:20', 'Third and four. They have to have this one.')
 score(110, 20, 24, 'Q4', '1:20', 'away')
-line(116, 'Q4 1:12', 'Hit from behind, the ball is out, that is a fumble and Buffalo has it!')
-lock(116, 'fumble', 'Q4 1:12', 'Hit from behind, the ball is out, that is a fumble and Buffalo has it!')
 score(116, 20, 24, 'Q4', '1:12', 'home')
-line(128, 'Q4 0:58', 'Kansas City uses its last timeout. One first down ends this.')
-line(138, 'Q4 0:40', 'Around the edge, past the marker, and he has the sense to go down in bounds.')
 score(138, 20, 24, 'Q4', '0:40', 'home')
-line(150, 'Q4 0:12', 'They will let it run out. What a fourth quarter from Buffalo.')
 score(158, 20, 24, 'Final', '0:00', undefined, 'final')
-line(160, 'Final', 'And that is it. Bills twenty-four, Chiefs twenty.')
 
 // Outside prices: key levels, linearly joined with small seeded noise.
 let seed = 7
@@ -160,17 +111,7 @@ path2('polymarket:DEMO2-ML-LV', false, [[3, 0.075], [60, 0.04], [150, 0.01]])
 ev.push({ t: 60 * S, type: 'score', gameId: 'nfl-2026-12-06-lv-ind', status: 'live', score: { away: 13, home: 24, period: 'Q4', clock: '1:58', possession: 'home' } })
 ev.push({ t: 130 * S, type: 'score', gameId: 'nfl-2026-12-06-lv-ind', status: 'final', score: { away: 13, home: 24, period: 'Final', clock: '0:00' } })
 
-// Other traders on the Mentioned words
-const flow = (s: number, k: keyof typeof W, side: 'yes' | 'no', usd: number) => ev.push({ t: s * S, type: 'flow', marketId: wid(k), side, usd })
-flow(5, 'blitz', 'yes', 3); flow(13, 'blitz', 'yes', 6); flow(16, 'blitz', 'yes', 4)
-flow(7, 'fumble', 'no', 4); flow(33, 'fumble', 'yes', 5); flow(60, 'fumble', 'no', 6); flow(95, 'fumble', 'no', 5); flow(111, 'fumble', 'yes', 4)
-flow(24, 'overtime', 'yes', 5); flow(56, 'overtime', 'no', 8); flow(84, 'overtime', 'yes', 4); flow(118, 'overtime', 'no', 12)
-flow(40, 'playoffs', 'yes', 4); flow(64, 'playoffs', 'yes', 6); flow(86, 'playoffs', 'yes', 3)
-flow(28, 'snow', 'no', 5); flow(70, 'snow', 'no', 4); flow(112, 'snow', 'no', 9)
-flow(50, 'mvp', 'yes', 3); flow(99, 'mvp', 'no', 4)
-
 // Full time: everything settles
-for (const k of ['overtime', 'snow', 'mvp'] as const) ev.push({ t: 164 * S, type: 'resolve', marketId: wid(k), outcome: false })
 const done: [string, boolean][] = [
   [K.buf, true], [K.kc, false], [K.over, true], [K.spread, true],
   [P.buf, true], [P.kc, false], [P.under, true], [P.kcSpread, false],

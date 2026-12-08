@@ -13,10 +13,10 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
+import { getBase58Decoder } from '@solana/kit'
 import { parseWorldName, type WorldName } from '../matching/match'
 import { env } from '../server/env'
 import { getJson, RateGate, UpstreamError } from '../server/http'
-import { base58Encode } from '../amm/sdk'
 
 export const WORLD_PROGRAM = 'prediCtPZCttYMvm2W3PtxmMxLmT1dtN7riU6Cxh6tM'
 const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
@@ -24,6 +24,7 @@ const CASH = 'CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH'
 const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 const DOLLARS = new Set([CASH, USDC])
 const UNIT = 1_000_000
+const b58 = getBase58Decoder()
 export const WORLD_URL = 'https://world.xyz'
 
 // The public endpoint allows 40 calls of one method per 10s.
@@ -110,7 +111,7 @@ export async function fetchCatalog(): Promise<{ markets: WorldMarket[]; allMints
   }], programAccounts, 45_000)
   const rows = accounts.map((a) => {
     const b = Buffer.from(a.account.data[0], 'base64')
-    return { market: a.pubkey, yesMint: base58Encode(b.subarray(0, 32)), noMint: base58Encode(b.subarray(32, 64)) }
+    return { market: a.pubkey, yesMint: b58.decode(b.subarray(0, 32)), noMint: b58.decode(b.subarray(32, 64)) }
   })
   const unknown = rows.filter((r) => !(r.yesMint in cache.names)).map((r) => r.yesMint)
   for (const batch of chunk(unknown, 100)) {

@@ -77,9 +77,13 @@ export interface Balances {
   /** Collateral plus open P&L: the one figure the top bar shows as Balance. */
   portfolio: number
   positions: number
+  /** Each open Perps position, for /positions: the game and result its Feed names, size (positive long), entry and mark. */
+  held: MomentumPosition[]
   sol: number
   at: number
 }
+
+export interface MomentumPosition { gameId: string; outcome: number; contracts: number; entry: number; mark: number | null; pnl: number | null; locked: boolean }
 
 let current: Balances | null = null
 const subs = new Set<() => void>()
@@ -92,7 +96,7 @@ async function load(wallet: string): Promise<void> {
   const traders = [await PDAS.trader(w, 0, 0), ...(await Promise.all(Array.from({ length: ISOLATED }, (_, i) => PDAS.trader(w, 0, i + 1))))]
   const [bytes, lamports] = await Promise.all([rpc.accounts([await ata(w), ...traders]), rpc.lamports(w)])
   const accts = bytes.slice(1).map((b) => decode.trader(b ?? null)).filter((t) => t !== null)
-  const held = accts.flatMap((t) => t.positions.filter((p) => p.lots !== 0n))
+  const held = accts.flatMap((t) => t.positions.filter((p) => p.lots !== 0n).map((p) => ({ ...p, locked: t.subaccount > 0 })))
   const markets = [...new Set(held.map((p) => p.market))] as Address[]
   const mk = markets.length ? (await rpc.accounts(markets)).map((b) => decode.perpMarket(b ?? null)) : []
   const fd = mk.length ? (await rpc.accounts(mk.map((m) => m?.feed ?? markets[0]!))).map((b) => decode.feed(b ?? null)) : []
@@ -105,9 +109,20 @@ async function load(wallet: string): Promise<void> {
     open += (p.lots > 0n ? now - Number(p.quote) : Number(p.quote) - now) / UNITS.share
   }
   const collateral = accts.reduce((s, t) => s + Number(t.collateral), 0) / UNITS.share
+  const feedOf = new Map(markets.map((m, i) => [m as string, fd[i] ?? null]))
+  const rows: MomentumPosition[] = held.flatMap((p) => {
+    const f = feedOf.get(p.market)
+    if (!f) return []
+    const gameId = new TextDecoder().decode(f.game_id).replace(/\0+$/, '')
+    const contracts = Number(p.lots) / UNITS.lotsPerContract
+    const entry = (Number(p.quote) * 100) / Math.abs(Number(p.lots)) / UNITS.ppm
+    const ppm = price.get(p.market)
+    const mark = ppm ? ppm / UNITS.ppm : null
+    return [{ gameId, outcome: f.outcome, contracts, entry, mark, pnl: mark === null ? null : contracts * (mark - entry), locked: p.locked }]
+  })
   if (watching !== wallet) return
   const cross = decode.trader(bytes[1] ?? null)
-  current = { wallet, cash: Number(tokenAmount(bytes[0] ?? null)) / UNITS.share, collateral, trading: cross ? Number(cross.collateral) / UNITS.share : 0, account: !!cross, open, portfolio: collateral + open, positions: held.length, sol: Number(lamports) / 1e9, at: Date.now() }
+  current = { wallet, cash: Number(tokenAmount(bytes[0] ?? null)) / UNITS.share, collateral, trading: cross ? Number(cross.collateral) / UNITS.share : 0, account: !!cross, open, portfolio: collateral + open, positions: held.length, held: rows, sol: Number(lamports) / 1e9, at: Date.now() }
   subs.forEach((f) => f())
 }
 

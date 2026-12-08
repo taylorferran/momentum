@@ -36,7 +36,8 @@ export interface Feed {
   price: number | null
   twap: number | null
   spread: number | null
-  venues: { venue: Venue; price: number }[]
+  /** Each venue counted now, with when its price was read (unix s; live only): what the oracle publishes as readings. */
+  venues: VenuePrice[]
   status: FeedStatus
   reason: string | null
   /** Once the game is over: 0 or 1 for a result; 0, 0.5 or 1 for the share. */
@@ -58,6 +59,16 @@ export interface FeedSet {
   twapS: number
   windowS: number
 }
+
+export interface VenuePrice { venue: Venue; price: number; readAt?: number }
+
+/**
+ * Live, a price counts only while fresh, the rule the Feed program applies to every
+ * publish: an order book (Polymarket, Kalshi) read in the last 20 s, World's last trade
+ * in the last 60 s. Fewer than two fresh order books halts the Feed.
+ */
+export const FRESH_S = { book: 20, trade: 60 } as const
+const freshFor = (v: Venue) => (v === 'world' ? FRESH_S.trade : FRESH_S.book)
 
 /** Venues within this many dollars count as agreeing. */
 export const AGREE = 0.08
@@ -97,18 +108,21 @@ const median = (xs: number[]): number | null => {
   return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2
 }
 
-interface Source { venue: Venue; pts: readonly Point[] | undefined; now: number | null }
+interface Source { venue: Venue; pts: readonly Point[] | undefined; now: number | null; readAt: number | null }
 
 function sources(markets: Market[], series: ReadonlyMap<string, Point[]>, r: Result, venues: readonly Venue[]): Source[] {
   const out: Source[] = []
   for (const v of venues) {
     const m = markets.find((x) => x.venue === v && x.kind === 'winner' && x.pick === r && !x.byTeam)
-    if (m) out.push({ venue: v, pts: series.get(m.id), now: m.status === 'open' ? m.yesPrice : null })
+    if (m) {
+      const at = m.venue === 'world' ? m.pricedAt : m.readAt
+      out.push({ venue: v, pts: series.get(m.id), now: m.status === 'open' ? m.yesPrice : null, readAt: at ? Date.parse(at) / 1000 : null })
+    }
   }
   return out
 }
 
-type Reader = (t: number) => { venue: Venue; price: number }[]
+type Reader = (t: number) => VenuePrice[]
 
 /** Each venue's price for `r` at any time: for a result its own price, for the share its share. */
 function reader(g: Game, markets: Market[], series: ReadonlyMap<string, Point[]>, venues: readonly Venue[], r: Result, now: number, maxAge: number): Reader {
@@ -120,23 +134,29 @@ function reader(g: Game, markets: Market[], series: ReadonlyMap<string, Point[]>
   const parts = results(g).map((x) => ({ r: x as 'home' | 'away' | 'draw', src: sources(markets, series, x, venues) }))
   return (t) => {
     const by = new Map<Venue, { home?: number; away?: number; draw?: number }>()
-    for (const part of parts) for (const v of readAt(part.src, t, now, maxAge)) by.set(v.venue, { ...by.get(v.venue), [part.r]: v.price })
-    const out: { venue: Venue; price: number }[] = []
+    const read = new Map<Venue, number>()
+    for (const part of parts) for (const v of readAt(part.src, t, now, maxAge)) {
+      by.set(v.venue, { ...by.get(v.venue), [part.r]: v.price })
+      // A venue's share is as old as its oldest price.
+      if (v.readAt !== undefined) read.set(v.venue, Math.min(read.get(v.venue) ?? Infinity, v.readAt))
+    }
+    const out: VenuePrice[] = []
     for (const [venue, p] of by) {
       const price = shareOf(p, soccer)
-      if (price !== null && price > 0 && price < 1) out.push({ venue, price })
+      const at = read.get(venue)
+      if (price !== null && price > 0 && price < 1) out.push(at === undefined ? { venue, price } : { venue, price, readAt: at })
     }
     return out
   }
 }
 
 /** Each venue's price at time t: the line where there is one, else the quote, if t is now. */
-function readAt(src: Source[], t: number, now: number, maxAge: number): { venue: Venue; price: number }[] {
-  const out: { venue: Venue; price: number }[] = []
+function readAt(src: Source[], t: number, now: number, maxAge: number): VenuePrice[] {
+  const out: VenuePrice[] = []
   for (const s of src) {
     const fromLine = s.pts?.length ? valueAt(s.pts, t, maxAge) : null
     const p = fromLine ?? (t >= now - 1 ? s.now : null)
-    if (p !== null && p > 0 && p < 1) out.push({ venue: s.venue, price: p })
+    if (p !== null && p > 0 && p < 1) out.push(s.readAt !== null && t >= now - 1 ? { venue: s.venue, price: p, readAt: s.readAt } : { venue: s.venue, price: p })
   }
   return out
 }
@@ -165,7 +185,11 @@ export function playsOf(g: Game, events: FeedEvent[]): Play[] {
 }
 
 /** The Feed for every result of a game at time `now`. */
-export function feeds(g: Game, markets: Market[], series: ReadonlyMap<string, Point[]>, events: FeedEvent[], venues: readonly Venue[], now: number, replay: boolean): FeedSet {
+/**
+ * `fresh` applies the freshness rule (FRESH_S): on live, off in a replay, whose recorded lines
+ * are taken as read, and in tests that build lines with no read times.
+ */
+export function feeds(g: Game, markets: Market[], series: ReadonlyMap<string, Point[]>, events: FeedEvent[], venues: readonly Venue[], now: number, replay: boolean, fresh = !replay): FeedSet {
   const T = replay ? TIMING.replay : TIMING.live
   const plays = playsOf(g, events).filter((p) => p.t <= now)
   const goals = plays.filter((p) => p.kind !== 'period')
@@ -179,7 +203,9 @@ export function feeds(g: Game, markets: Market[], series: ReadonlyMap<string, Po
       for (let s = t - T.twapS; s <= t; s += Math.max(1, T.twapS / 30)) { const p = priceAt(s); if (p !== null) xs.push(p) }
       return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null
     }
-    const venuesNow = at(now)
+    // Live, only fresh prices count now (FRESH_S); a replay's recorded lines are taken as read.
+    const venuesNow = !fresh ? at(now) : at(now).filter((v) => v.readAt !== undefined && now - v.readAt <= freshFor(v.venue))
+    const books = venuesNow.filter((v) => v.venue !== 'world').length
     const price = median(venuesNow.map((x) => x.price))
     const spread = venuesNow.length ? spreadOf(venuesNow) : null
     const line: Point[] = []
@@ -193,6 +219,7 @@ export function feeds(g: Game, markets: Market[], series: ReadonlyMap<string, Po
     let status: FeedStatus = 'live', reason: string | null = null
     if (homeWon) { status = 'final'; reason = 'Full time' }
     else if (!venuesNow.length) { status = 'halted'; reason = r === 'share' ? 'No venue is quoting every result' : 'No venue is quoting this result' }
+    else if (fresh && books < 2) { status = 'halted'; reason = 'Fewer than two fresh order-book prices (Polymarket and Kalshi)' }
     else {
       const goal = goals.at(-1)
       if (goal && now - goal.t < 300) {

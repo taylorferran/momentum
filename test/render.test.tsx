@@ -18,19 +18,16 @@ import { Games, pickGame } from '../components/Games'
 import { PositionsPage } from '../components/PositionsPage'
 import { GameView } from '../components/GameView'
 import { Discover } from '../components/Discover'
-import { TradeSheet } from '../components/TradeSheet'
 import { JupTradeSheet } from '../components/JupTrade'
 import { BottomNav, TopBar } from '../components/Nav'
 import { ReplayBar } from '../components/ReplayBar'
-import { Attestation } from '../components/Attestation'
 import { Landing } from '../components/landing/Landing'
 
 const fixture = fixtureSchema.parse(JSON.parse(readFileSync(new URL('../fixtures/replay-nfl-kc-buf.json', import.meta.url), 'utf8')))
 const GAME = fixture.focusGameId
 
-/** As deployed: Mentioned hidden. */
-const SHOWN: Venue[] = ['world', 'polymarket', 'kalshi']
-const ALL: Venue[] = [...VENUES]
+/** As deployed: every venue on. */
+const SHOWN: Venue[] = [...VENUES]
 
 function at(t: number, meta: Partial<Meta> = {}, venues: Venue[] = SHOWN): ViewState {
   const e = new ReplayEngine(fixture)
@@ -45,7 +42,7 @@ function at(t: number, meta: Partial<Meta> = {}, venues: Venue[] = SHOWN): ViewS
 }
 const noop = async () => undefined
 const html = (state: ViewState | null, node: ReactNode) => renderToStaticMarkup(
-  <Ctx.Provider value={{ state, link: 'open', sid: 's', wallet: null, signedIn: false, connect: noop, disconnect: noop, signIn: noop, replay: noop, viewing: null, view: () => undefined, replaying: false, setReplaying: () => undefined, alerts: false, setAlerts: async () => null } satisfies LiveValue}>{node}</Ctx.Provider>)
+  <Ctx.Provider value={{ state, link: 'open', sid: 's', wallet: null, connect: noop, disconnect: noop, replay: noop, viewing: null, view: () => undefined, replaying: false, setReplaying: () => undefined, alerts: false, setAlerts: async () => null } satisfies LiveValue}>{node}</Ctx.Provider>)
 const text = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ')
 
 test('every screen renders at every point of the replay', () => {
@@ -59,44 +56,21 @@ test('every screen renders at every point of the replay', () => {
   }
 })
 
-test('with Mentioned on, the game names each word the same way', () => {
-  const s = at(21, {}, ALL)
-  const e = exposure(Object.values(s.positions).filter((p) => p.gameId === GAME))
-  const out = html(s, <GameView id={GAME} />)
-  assert.ok(text(out).includes(usd(e.pnlUsd, { sign: true })))
-  assert.match(out, /aria-label="Blitz, said, you hold yes"/)
-  assert.match(text(out), /Q4 5:24/)
-  assert.match(html(at(5, {}, ALL), <GameView id={GAME} />), /aria-label="Playoffs, \d+¢ chance"/)
-})
-
 test('the game page leads with the same P&L the positions add up to', () => {
   const s = at(40)
   const e = exposure(Object.values(s.positions).filter((p) => p.gameId === GAME))
   const out = text(html(s, <GameView id={GAME} />))
   for (const v of [usd(e.pnlUsd, { sign: true }), usd(e.stakedUsd), usd(e.valueUsd)]) assert.ok(out.includes(v), v)
   for (const v of ['World', 'Polymarket', 'Kalshi']) assert.ok(out.includes(v), v)
-  assert.ok(!out.includes('Mentioned') && !out.includes('Blitz'), 'Mentioned is hidden')
 })
 
 
-test('Discover puts Mentioned first when it is on, and lists nothing already held', () => {
-  const s = at(5, {}, ALL)
+test('All markets lists each venue in order, and nothing already held', () => {
+  const s = at(5)
   const out = text(html(s, <Discover game={s.games[GAME]!} markets={Object.values(s.markets)} positions={Object.values(s.positions)} onTrade={() => undefined} />))
-  assert.ok(out.indexOf('Mentioned') < out.indexOf('World') && out.indexOf('World') < out.indexOf('Polymarket'))
-  assert.ok(out.includes('Playoffs') && !out.includes('Blitz'))
-})
-
-test('the trade sheet quotes, says paper trade, and closes on a locked word', () => {
-  const s = at(5, {}, ALL)
-  const m = Object.values(s.markets).find((x) => x.title === 'Playoffs')!
-  const out = text(html(s, <TradeSheet market={m} initialSide="yes" onClose={() => undefined} />))
-  assert.match(out, /Pays if it’s said \$\d+\.\d\d/)
-  assert.match(out, /Paper trade, no money moves/)
-  assert.match(text(html(s, <TradeSheet market={{ ...m, status: 'locked' }} initialSide="yes" onClose={() => undefined} />)), /Trading closed/)
-  const live = at(5, { mode: 'live', replay: null }, ALL)
-  const real = text(html(live, <TradeSheet market={m} initialSide="no" onClose={() => undefined} />))
-  assert.match(real, /Connect wallet/)
-  assert.doesNotMatch(real, /Paper trade/)
+  assert.ok(out.indexOf('World') < out.indexOf('Polymarket') && out.indexOf('Polymarket') < out.indexOf('Kalshi'))
+  assert.ok(out.includes('Bills win') && !out.includes('Seahawks win'))
+  assert.ok(!out.includes('BUF Bills win'), 'a held World market is not offered again')
 })
 
 test('Polymarket rows trade through Jupiter in live mode, and only link out in a replay', () => {
@@ -144,7 +118,7 @@ test('the home page sells Swing and Perps: each game’s index, and the way into
   assert.match(out, /title="Median of World, Polymarket, Kalshi"/)
   assert.match(out, new RegExp(`href="/game/${GAME}/perps"`))
   assert.match(out, new RegExp(`href="/game/${GAME}/swing"`))
-  for (const v of ['Trade the momentum', 'Three ways to trade a game', 'Lock profit', 'One-tap']) assert.ok(text(out).includes(v), v)
+  for (const v of ['A new kind of market', 'Two ways to trade a game', 'One-tap']) assert.ok(text(out).includes(v), v)
 })
 
 test('a source that is off or down is said, not shown as no positions', () => {
@@ -161,22 +135,20 @@ test('empty, loading and unknown-game states render', () => {
   assert.match(text(html(null, <Games />)), /Loading games/)
   assert.match(text(html(null, <GameView id={GAME} />)), /Loading/)
   assert.match(text(html(at(0), <GameView id="nfl-2020-01-01-a-b" />)), /isn’t on the slate/)
-  assert.match(text(html(at(0), <Attestation variant="full" onConfirm={async () => null} onCancel={() => undefined} />)), /Before you trade/)
 })
 
 test('somebody with no wallet is told what this is for, and how to start', () => {
   const s = at(5, { mode: 'live', replay: null, walletKind: 'none', demo: { gameId: GAME, title: 'A game' } })
   const out = text(html({ ...s, positions: {} }, <Games />))
-  for (const v of ['Trade the momentum', 'Add wallet', 'Up next']) assert.ok(out.includes(v), v)
+  for (const v of ['A new kind of market', 'Up next']) assert.ok(out.includes(v), v)
   const none = text(html({ ...s, positions: {} }, <PositionsPage />))
   assert.match(none, /Add a wallet to see everything it holds/)
 })
 
-test('the home page lists the games, and leads with the profit once there is a wallet', () => {
+test('the home page lists the games', () => {
   const s = at(5, { mode: 'live', replay: null, walletKind: 'none', demo: { gameId: GAME, title: 'A game' } })
   assert.match(text(html({ ...s, positions: {} }, <Games />)), /Chiefs|\bkc\b/i)
-  const held = text(html(at(40), <Games />))
-  assert.ok(held.includes(usd(exposure(Object.values(at(40).positions)).pnlUsd, { sign: true })))
+  assert.doesNotMatch(text(html(at(40), <Games />)), /Lock profit|Trade the momentum|Don’t bet on the final score/)
 })
 
 test('every position is on the positions page, and adds up to its headline', () => {
@@ -205,8 +177,9 @@ test('the game put forward is one you hold', () => {
 test('the landing page leads with trading the swing, names every product, and leads into the app', () => {
   const out = renderToStaticMarkup(<Landing />)
   const words = text(out)
-  for (const v of ['Trade the momentum', 'A new kind of market', 'Don’t bet on the final score.', 'Outcome markets', 'Momentum markets pay you for every swing.', '+82% on a Swing call', 'Call the next five seconds', 'Up or down. Five minutes.', 'Ride the run.', 'Out on the touchdown.', 'Lock in the win.', 'Every price is the middle of World, Polymarket and Kalshi.', 'Open the app']) assert.ok(words.includes(v), v)
+  for (const v of ['Trade the momentum', 'A new kind of market', 'Don’t bet on the final score.', 'Outcome markets', 'Momentum markets pay you for every swing.', '+82% on a Swing call', 'Call the next five seconds', 'Up or down. Five minutes.', 'Ride the run.', 'Out on the touchdown.', 'Every price is the middle of World, Polymarket and Kalshi.', 'Open the app']) assert.ok(words.includes(v), v)
   assert.ok(words.indexOf('Up or down. Five minutes.') < words.indexOf('Every price is the middle'), 'Swing comes before the index')
   assert.match(out, /href="\/"/, 'locally the app is this server\'s root')
   assert.doesNotMatch(words, /devnet/i)
+  assert.doesNotMatch(words, /Lock profit|Lock in the win/)
 })

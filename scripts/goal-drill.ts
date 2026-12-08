@@ -10,25 +10,17 @@
 //
 //   pnpm goal:drill <game-id>
 
-import { address } from '@solana/kit'
 import { freshKey } from '../bot/keys'
+import { koraRelay } from './kora-client'
 import { PDAS, UNITS } from '../lib/chain/programs'
-import { DEVNET_RPC, DEVNET_RPC_2, endpoints, keySigner, Rpc, send, sleep, type Relay } from '../lib/chain/send'
+import { DEVNET_RPC, DEVNET_RPC_2, endpoints, keySigner, Rpc, send, sleep } from '../lib/chain/send'
 import { conditionalIx, depositIxs, faucetIxs, readGame } from '../lib/chain/game'
 import { decode } from '../lib/chain/accounts'
 import type { Result } from '../lib/sim/feed'
 
 const rpc = new Rpc(endpoints(process.env.DEVNET_RPC_URL, [DEVNET_RPC, DEVNET_RPC_2]))
-const KORA = process.env.KORA_URL ?? `http://127.0.0.1:${process.env.KORA_PORT ?? 3102}`
 const BOT = `http://127.0.0.1:${process.env.BOT_PORT ?? 3101}`
 const CONTRACTS = 50
-
-async function kora<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-  const r = await fetch(KORA, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })
-  const j = (await r.json()) as { result?: T; error?: { message?: string } }
-  if (j.error) throw new Error(`Kora: ${j.error.message}`)
-  return j.result as T
-}
 
 const secs = (ms: number) => `${(ms / 1000).toFixed(2)} s`
 
@@ -36,8 +28,8 @@ async function main() {
   const id = process.argv[2]
   if (!id) throw new Error('pnpm goal:drill <game-id>')
   const results: Result[] = id.startsWith('epl-') ? ['home', 'draw', 'away'] : ['home', 'away']
-  const payer = address((await kora<{ signer_address: string }>('getPayerSigner')).signer_address)
-  const relay: Relay = { payer, submit: async (transaction) => (await kora<{ signature: string }>('signAndSendTransaction', { transaction })).signature }
+  const relay = await koraRelay()
+  const payer = relay.payer
   const k = await freshKey()
   const me = keySigner(k.address, k.keys)
   const trader = await PDAS.trader(k.address, 0, 0)
@@ -52,9 +44,9 @@ async function main() {
   await send(rpc, [await conditionalIx(side, k.address, trader, 'HomeScores', { buy: true, contracts: CONTRACTS, slippage: 0.05, reduceOnly: false })], me, { relay, computeUnits: 400_000 })
   console.log(`wallet ${k.address}: trigger placed, "if the home side scores, long ${CONTRACTS}" (score now ${score})`)
 
-  // The bot learns of waiting triggers on its keeper pass (every 10 s).
-  console.log('waiting 12 s for the bot to see the trigger...')
-  await sleep(12_000)
+  // The bot reads the armed triggers every 3 s (PENDING_S in bot/index.ts).
+  console.log('waiting 5 s for the bot to see the trigger...')
+  await sleep(5_000)
   g = await readGame(rpc, id, results, k.address)
   const before = g.sides.find((s) => s.addrs.result === 'home')!
   const ask = before.levels.asks[0]?.price ?? null

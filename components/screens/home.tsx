@@ -12,12 +12,6 @@ import { groupPositions, pickGame, sortGames } from '../Games'
 import { WalletPicker } from '../Nav'
 
 export const PITCH = {
-  title: 'Trade the momentum',
-  /** The word in the title that carries the brand colour. */
-  mark: 'momentum',
-  /** The punch line: the hook in ink, the promise in grey. */
-  hook: 'Don’t bet on the final score.',
-  sub: 'Trade every swing of the game.',
   /** What Momentum Markets is: a new market type, momentum rather than outcome. */
   kind: 'A new kind of market',
   sources: 'World, Polymarket and Kalshi',
@@ -66,7 +60,8 @@ export function useHome(): HomeData {
   const base = useMemo(() => {
     const positions = Object.values(state?.positions ?? {})
     const { held } = groupPositions(positions, state?.games ?? {})
-    const all = sortGames(Object.values(state?.games ?? {}), held)
+    // The demo game (/demo-market) stays off the front page.
+    const all = sortGames(Object.values(state?.games ?? {}).filter((g) => !g.demo), held)
     return { positions, held, all }
   }, [state?.positions, state?.games])
   const s = state!
@@ -79,7 +74,7 @@ export function useHome(): HomeData {
     next: games.filter((g) => g.status === 'scheduled'),
     done: games.filter((g) => g.status === 'final'),
     featured: pickGame(base.all, base.held, Date.parse(s.meta.serverTime) || undefined),
-    market: pickMarket(base.all, base.held, Object.values(s.markets), s.meta.venues.filter((v) => v !== 'mentioned')),
+    market: pickMarket(base.all, base.held, Object.values(s.markets), s.meta.venues),
     fresh: s.meta.mode === 'live' && s.meta.walletKind === 'none' && !base.held.size,
     empty: !base.held.size,
     loading: s.meta.sources.some((x) => x.state === 'loading'),
@@ -91,7 +86,7 @@ export function useHome(): HomeData {
     leagues: LEAGUES.filter((l) => base.all.some((g) => g.league === l)),
     addWallet: () => setAdding(true),
     watchDemo: () => { if (demo) setReplaying(true, `/game/${demo.gameId}`) },
-    sheet: adding ? <WalletPicker paste onClose={() => setAdding(false)} /> : null,
+    sheet: adding ? <WalletPicker onClose={() => setAdding(false)} /> : null,
   }
 }
 
@@ -131,9 +126,5 @@ export function status(g: Game): string {
   return d.toDateString() === new Date().toDateString() ? startTime(g) : `${startDay(g)}, ${startTime(g)}`
 }
 
-export function profit(h: HomeData): { label: string; text: string; up: boolean } {
-  if (h.e.pnlUsd === null) return { label: 'Worth now, on these games', text: usd(h.worth), up: false }
-  return { label: 'Your profit on these games', text: usd(h.e.pnlUsd, { sign: true }), up: h.e.pnlUsd > 0.004 }
-}
 
 export const sourcesHeld = (h: HomeData) => VENUES.filter((v) => h.positions.some((p) => p.venue === v))

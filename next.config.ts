@@ -24,7 +24,7 @@ const config: NextConfig = {
   },
   async redirects() {
     if (!onSite || !/^https?:\/\//.test(appUrl)) return []
-    return ['/game/:path*', '/positions'].map((source) => ({ source, has: onSite, destination: `${appUrl}${source}`, permanent: false }))
+    return ['/game/:path*', '/positions', '/demo-market'].map((source) => ({ source, has: onSite, destination: `${appUrl}${source}`, permanent: false }))
   },
   async headers() {
     return [{

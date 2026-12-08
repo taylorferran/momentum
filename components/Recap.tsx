@@ -40,7 +40,7 @@ export function drawRecap(ctx: CanvasRenderingContext2D, font: string, game: Gam
   const pnl = e.pnlUsd
   text(pnl === null ? 'No priced positions' : usd(pnl, { sign: true }), 64, 384, pnl === null ? 48 : 110, pnl === null || Math.abs(pnl) <= 0.004 ? C.muted : pnl > 0 ? C.up : C.down, 'left', 400)
   text(`${usd(e.stakedUsd)} staked across ${new Set(positions.map((p) => p.venue)).size} source${new Set(positions.map((p) => p.venue)).size === 1 ? '' : 's'}`, 64, 440, 28, C.muted, 'left', 400)
-  const top = positions.filter((p) => p.pnlUsd !== null && !p.tokens).sort((a, b) => Math.abs(b.pnlUsd!) - Math.abs(a.pnlUsd!)).slice(0, 5)
+  const top = positions.filter((p) => p.pnlUsd !== null).sort((a, b) => Math.abs(b.pnlUsd!) - Math.abs(a.pnlUsd!)).slice(0, 5)
   top.forEach((p, i) => {
     const y = 168 + i * 88
     text(p.marketTitle, 660, y, 30, C.ink, 'left', 500, 330)

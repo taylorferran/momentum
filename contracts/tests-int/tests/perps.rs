@@ -152,7 +152,30 @@ fn order(env: &Env, p: &P, kp: &Keypair, t: Pubkey, side: OrderSide, price: u32,
         match_limit: 0,
         self_trade: SelfTradeMode::CancelProvide,
     };
-    with_remaining(ix(perps::ID, trade(env, p, kp, t), perps::instruction::PlaceOrder { args }), makers)
+    let i = with_remaining(ix(perps::ID, trade(env, p, kp, t), perps::instruction::PlaceOrder { args }), makers);
+    // Anything that can take goes through the relay; resting post-only quotes don't.
+    if kind == OrderType::PostOnly { i } else { relayed(i) }
+}
+
+/// The house: a spline (no quotes of its own here) that arms play triggers at `home` and `away`
+/// micro-USDC per contract per minute.
+fn house(env: &mut Env, p: &P, home: u16, away: u16) -> (Keypair, Pubkey) {
+    let (kp, t) = trader(env, 1_000 * USDC, 1, 0);
+    let accs = || perps::accounts::SplineOwner { authority: kp.pubkey(), market: p.market, book: p.book, splines: p.splines, trader: t };
+    let reg = ix(perps::ID, accs(), perps::instruction::RegisterSpline { max_long_lots: 1_000_000, max_short_lots: 1_000_000, leverage_decrease_bps: 0 });
+    let rates = ix(perps::ID, accs(), perps::instruction::SetTriggerRates { home, away });
+    env.ok(&[reg, rates], &[&kp]);
+    (kp, t)
+}
+
+/// Arm a play trigger, paying the house `ht` its premium.
+fn arm(env: &Env, p: &P, kp: &Keypair, t: Pubkey, args: ConditionalArgs, ht: Pubkey) -> Instruction {
+    with_remaining(ix(perps::ID, trade(env, p, kp, t), perps::instruction::PlaceConditional { args }), &[ht])
+}
+
+/// A play trigger's premium: rate x contracts x 15 minutes.
+fn premium(rate: u64, lots: u64) -> i64 {
+    (rate * lots * 15 / 100) as i64
 }
 
 fn quote(env: &mut Env, p: &P, kp: &Keypair, t: Pubkey, bid: u32, ask: u32, lots: u64) {
@@ -309,15 +332,17 @@ fn on_a_play_fires_at_the_goal_before_the_venues_reprice() {
     let mut env = Env::new();
     let p = setup(&mut env);
     let (mm, mmt) = trader(&mut env, 10_000 * USDC, 0, 0);
+    let (_h, ht) = house(&mut env, &p, 1_000, 2_000);
     let (alice, at) = trader(&mut env, 100 * USDC, 0, 0);
     quote(&mut env, &p, &mm, mmt, 490, 510, 20_000);
     let i = order(&env, &p, &alice, at, OrderSide::Buy, 510, 10_000, OrderType::ImmediateOrCancel, false, &[mmt]);
     env.ok(&[i], &[&alice]);
 
     // "Close my long if the home side scores", and "if the away side scores next" (to be cancelled).
+    // Each covers the 100 contracts held now, and costs its premium to the house up front.
     let place = |env: &Env, trigger| {
         let args = ConditionalArgs { trigger, side: OrderSide::Sell, lots: 0, slippage_ppm: 0, reduce_only: true };
-        ix(perps::ID, trade(env, &p, &alice, at), perps::instruction::PlaceConditional { args })
+        arm(env, &p, &alice, at, args, ht)
     };
     let a = place(&env, Trigger::HomeScores);
     let b = place(&env, Trigger::NextScoreBy { away: true });
@@ -327,7 +352,10 @@ fn on_a_play_fires_at_the_goal_before_the_venues_reprice() {
     // Bob: "if the home side scores, go long 50" (opens a position).
     let (bob, bt) = trader(&mut env, 100 * USDC, 0, 0);
     let open = ConditionalArgs { trigger: Trigger::HomeScores, side: OrderSide::Buy, lots: 5_000, slippage_ppm: 0, reduce_only: false };
-    env.ok(&[ix(perps::ID, trade(&env, &p, &bob, bt), perps::instruction::PlaceConditional { args: open })], &[&bob]);
+    env.ok(&[arm(&env, &p, &bob, bt, open, ht)], &[&bob]);
+    let paid = premium(1_000, 10_000) + premium(2_000, 10_000) + premium(1_000, 5_000);
+    assert_eq!(tr(&env, &ht).collateral, 1_000 * USDC as i64 + paid);
+    assert_eq!(tr(&env, &bt).collateral, 100 * USDC as i64 - premium(1_000, 5_000));
     let fire_bob = |env: &Env| with_remaining(ix(perps::ID, crank(env, &p, bt), perps::instruction::TriggerConditional { id: 0 }), &[mmt]);
 
     let early = fire(&env, 0);
@@ -345,7 +373,7 @@ fn on_a_play_fires_at_the_goal_before_the_venues_reprice() {
     assert!(env.feed_state().status == feed::STATUS_HALTED);
     assert_eq!(pos(&env, &at, &p).lots, 0);
     // Alice sold her 100 contracts at 49c after buying at 51c.
-    assert_eq!(tr(&env, &at).collateral, (100 * USDC - 2_000_000 - 17_850 - 17_150) as i64);
+    assert_eq!(tr(&env, &at).collateral, (100 * USDC - 2_000_000 - 17_850 - 17_150) as i64 - premium(1_000, 10_000) - premium(2_000, 10_000));
     // Bob is long 50 at 51c, the price before the goal.
     assert_eq!(pos(&env, &bt, &p).lots, 5_000);
 
@@ -433,4 +461,59 @@ fn spline_fills_before_fifo_at_the_same_price() {
     let h = pos(&env, &ht, &p);
     assert_eq!((h.lots, h.quote), (-200, (100 * 501_000 + 100 * 502_000) / 100));
     assert_eq!(tr(&env, &ht).collateral, 1_000 * USDC as i64, "splines pay no fee");
+}
+
+#[test]
+fn play_triggers_are_relayed_paid_for_never_armed_while_halted_wait_when_nothing_fills_and_expire() {
+    let mut env = Env::new();
+    let p = setup(&mut env);
+    let (mm, mmt) = trader(&mut env, 10_000 * USDC, 0, 0);
+    let (bob, bt) = trader(&mut env, 100 * USDC, 0, 0);
+    quote(&mut env, &p, &mm, mmt, 490, 510, 20_000);
+
+    // A taker order without the relay's signature is refused while the game is live.
+    let args = PlaceOrderArgs {
+        side: OrderSide::Buy, price_ticks: 510, lots: 100, kind: OrderType::ImmediateOrCancel, reduce_only: false,
+        min_fill_lots: 0, last_valid_slot: 0, match_limit: 0, self_trade: SelfTradeMode::CancelProvide,
+    };
+    let bare = with_remaining(ix(perps::ID, trade(&env, &p, &bob, bt), perps::instruction::PlaceOrder { args }), &[mmt]);
+    assert!(env.fail(&[bare], &[&bob]).contains("NotRelayed"));
+
+    // No house arming triggers yet: refused.
+    let open = ConditionalArgs { trigger: Trigger::HomeScores, side: OrderSide::Buy, lots: 5_000, slippage_ppm: 0, reduce_only: false };
+    let nobody = with_remaining(ix(perps::ID, trade(&env, &p, &bob, bt), perps::instruction::PlaceConditional { args: open }), &[mmt]);
+    assert!(env.fail(&[nobody], &[&bob]).contains("NoTriggerQuote"));
+    let (_h, ht) = house(&mut env, &p, 1_000, 1_000);
+
+    // Armed while Live. The quotes then go, so when the goal lands there's nothing to fill
+    // against: the trigger isn't spent, it waits for the next play.
+    env.ok(&[arm(&env, &p, &bob, bt, open, ht)], &[&bob]);
+    env.ok(&[ix(perps::ID, trade(&env, &p, &mm, mmt), perps::instruction::CancelAll {})], &[&mm]);
+    env.set_time(T0 + 30);
+    let play = ix(feed::ID, feed::accounts::Oracle { oracle: env.oracle.pubkey(), config: pda(&[b"config"], &feed::ID), feed: env.feed },
+        feed::instruction::Play { kind: feed::PLAY_HOME_SCORED, score_home: 7, score_away: 0, period: 1, ts: T0 + 30 });
+    let o = env.oracle.insecure_clone();
+    let fire = |env: &Env| with_remaining(ix(perps::ID, crank(env, &p, bt), perps::instruction::TriggerConditional { id: 0 }), &[mmt, ht]);
+    let go = fire(&env);
+    env.ok(&[play, go], &[&o]);
+    assert_eq!(pos(&env, &bt, &p).lots, 0);
+    let c = tr(&env, &bt).conditionals[0];
+    assert!(c.active && c.play_seq_at == 1 && c.score_home_at == 7, "still armed, for the next play");
+
+    // Nothing can be armed while the Feed is halted: the play may already be known.
+    let again = ConditionalArgs { trigger: Trigger::AwayScores, side: OrderSide::Sell, lots: 5_000, slippage_ppm: 0, reduce_only: false };
+    assert!(env.fail(&[arm(&env, &p, &bob, bt, again, ht)], &[&bob]).contains("HaltedArm"));
+
+    // Fifteen minutes on, it has expired: the next try cancels it.
+    env.set_time(T0 + 30 + perps::ARM_S);
+    env.publish(600_000, T0 + 30 + perps::ARM_S);
+    let go = fire(&env);
+    env.ok(&[go], &[]);
+    assert!(!tr(&env, &bt).conditionals[0].active);
+
+    // A Feed nobody has published for a minute is stale: nothing new opens against it.
+    env.set_time(T0 + 100 + perps::ARM_S);
+    quote(&mut env, &p, &mm, mmt, 590, 610, 20_000);
+    let i = order(&env, &p, &bob, bt, OrderSide::Buy, 610, 100, OrderType::ImmediateOrCancel, false, &[mmt]);
+    assert!(env.fail(&[i], &[&bob]).contains("StaleFeed"));
 }

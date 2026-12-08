@@ -116,6 +116,7 @@ fn split_merge(env: &mut Env, m: &Mkt, u: &Keypair) -> swing::accounts::SplitMer
 }
 
 fn order(env: &mut Env, m: &Mkt, u: &Keypair, action: Action, outcome: Outcome, price: u8, shares: u64, kind: OrderType, makers: &[&Keypair]) -> Instruction {
+    let take = !matches!(kind, OrderType::PostOnly);
     let (usdc, up, down) = atas(env, m, &u.pubkey());
     let i = ix(
         swing::ID,
@@ -152,7 +153,8 @@ fn order(env: &mut Env, m: &Mkt, u: &Keypair, action: Action, outcome: Outcome, 
         },
     );
     let extra: Vec<Pubkey> = makers.iter().map(|k| balance_pda(m, &k.pubkey())).collect();
-    with_remaining(i, &extra)
+    let i = with_remaining(i, &extra);
+    if take { relayed(i) } else { i }
 }
 
 fn claim(env: &mut Env, m: &Mkt, u: &Keypair) {
@@ -180,6 +182,11 @@ fn record(env: &Env, m: &Mkt) -> swing::accounts::Record {
     swing::accounts::Record { market: m.key, feed: env.feed }
 }
 
+/// The keeper (the admin in these tests) records the price to beat with the clock's drift.
+fn beat_ix(env: &Env, m: &Mkt, drift_ppm: i32) -> Instruction {
+    ix(swing::ID, swing::accounts::RecordBeat { recorder: env.admin.pubkey(), config: config(), market: m.key, feed: env.feed }, swing::instruction::RecordBeat { drift_ppm })
+}
+
 fn redeem_all(env: &mut Env, m: &Mkt, u: &Keypair) -> u64 {
     let (usdc, up, down) = atas(env, m, &u.pubkey());
     let before = env.balance(&usdc);
@@ -187,6 +194,26 @@ fn redeem_all(env: &mut Env, m: &Mkt, u: &Keypair) -> u64 {
     let accs = split_merge(env, m, u);
     env.ok(&[ix(swing::ID, accs, swing::instruction::Redeem { up_amount: a, down_amount: b })], &[u]);
     env.balance(&usdc) - before
+}
+
+fn close_ix(env: &Env, m: &Mkt) -> Instruction {
+    ix(
+        swing::ID,
+        swing::accounts::CloseWindow {
+            keeper: env.admin.pubkey(),
+            config: config(),
+            market: m.key,
+            book: m.book,
+            up_mint: m.up,
+            down_mint: m.down,
+            vault: m.vault,
+            up_escrow: m.up_escrow,
+            down_escrow: m.down_escrow,
+            treasury: env.treasury,
+            token_program: anchor_spl::token::ID,
+        },
+        swing::instruction::CloseWindow {},
+    )
 }
 
 fn fee(shares: u64, cents: u64) -> u64 {
@@ -274,7 +301,7 @@ fn swing_window_end_to_end() {
     // Price to beat at the start, final at the end. Within 0.05 of it: a tie, 50¢ a share each side.
     env.set_time(start + 3);
     env.publish(520_000, start + 3);
-    env.ok(&[ix(swing::ID, record(&env, &m), swing::instruction::RecordBeat {})], &[]);
+    env.ok(&[beat_ix(&env, &m, 0)], &[]);
     let early = ix(swing::ID, record(&env, &m), swing::instruction::Resolve {});
     assert!(env.fail(&[early], &[]).contains("TooEarly"));
     env.set_time(start + 302);
@@ -283,11 +310,22 @@ fn swing_window_end_to_end() {
     let mk: swing::SwingMarket = env.get(&m.key);
     assert_eq!((mk.beat_ppm, mk.final_ppm, mk.status), (520_000, 520_400, swing::STATUS_HALF));
 
+    // The window can't be closed while anyone still holds shares.
+    assert!(env.fail(&[close_ix(&env, &m)], &[]).contains("StillHeld"));
+
     // Everyone redeems: each share pays 50¢ either side, and the vault ends empty.
     let paid: u64 = [&alice, &bob, &carol, &dave].iter().map(|u| redeem_all(&mut env, &m, u)).sum();
     assert_eq!(paid, 15 * USDC, "15 pairs outstanding: 20 minted, 5 merged");
     assert_eq!(env.balance(&m.vault), 0);
     assert_eq!(env.balance(&env.treasury.clone()), fee(10, 40) + fee(5, 45) + fee(5, 50) + fee(2, 45));
+
+    // Then the keeper closes it: market, book, vault and escrows are gone and their rent is back.
+    let keeper_before = env.svm.get_balance(&env.admin.pubkey()).unwrap();
+    env.ok(&[close_ix(&env, &m)], &[]);
+    for k in [m.key, m.book, m.vault, m.up_escrow, m.down_escrow] {
+        assert!(env.svm.get_account(&k).map_or(true, |a| a.lamports == 0), "{k} still open");
+    }
+    assert!(env.svm.get_balance(&env.admin.pubkey()).unwrap() > keeper_before + 20_000_000, "the book's rent comes back");
 }
 
 #[test]
@@ -303,7 +341,7 @@ fn swing_down_and_fifty_fifty() {
     env.ok(&[ix(swing::ID, accs, swing::instruction::Split { amount: 4 * SHARE })], &[&user]);
     env.set_time(start + 1);
     env.publish(600_000, start + 1);
-    env.ok(&[ix(swing::ID, record(&env, &m), swing::instruction::RecordBeat {})], &[]);
+    env.ok(&[beat_ix(&env, &m, 0)], &[]);
     env.set_time(start + 301);
     env.publish(599_000, start + 301);
     env.ok(&[ix(swing::ID, record(&env, &m), swing::instruction::Resolve {})], &[]);
@@ -317,7 +355,7 @@ fn swing_down_and_fifty_fifty() {
     env.ok(&[ix(swing::ID, accs, swing::instruction::Split { amount: 4 * SHARE })], &[&user]);
     env.set_time(start2 - 5);
     env.play(feed::PLAY_HOME_SCORED, 7, 0, 1, start2 - 5);
-    let no_beat = ix(swing::ID, record(&env, &m2), swing::instruction::RecordBeat {});
+    let no_beat = beat_ix(&env, &m2, 0);
     env.set_time(start2 + 30);
     assert!(env.fail(&[no_beat], &[]).contains("NoSample"));
     env.set_time(start2 + 90);
@@ -343,10 +381,61 @@ fn swing_tie_band() {
         let m = create_market(&mut env, start);
         env.set_time(start + 1);
         env.publish(500_000, start + 1);
-        env.ok(&[ix(swing::ID, record(&env, &m), swing::instruction::RecordBeat {})], &[]);
+        env.ok(&[beat_ix(&env, &m, 0)], &[]);
         env.set_time(start + 301);
         env.publish((500_000 + moved) as u32, start + 301);
         env.ok(&[ix(swing::ID, record(&env, &m), swing::instruction::Resolve {})], &[]);
         assert_eq!(env.get::<swing::SwingMarket>(&m.key).status, want, "moved {moved}");
     }
+}
+
+#[test]
+fn swing_clock_drift() {
+    let mut env = Env::new();
+    setup(&mut env);
+    let stranger = env.user(0);
+
+    // The price to beat is the start plus the clock's drift. Only the keeper or the oracle
+    // records it, the drift is capped at 5 on the 0 to 100 line, and it has to be in time.
+    let start = T0 + 600;
+    let m = create_market(&mut env, start);
+    env.set_time(start + 2);
+    env.publish(800_000, start + 2);
+    let by_stranger = ix(swing::ID, swing::accounts::RecordBeat { recorder: stranger.pubkey(), config: config(), market: m.key, feed: env.feed }, swing::instruction::RecordBeat { drift_ppm: 0 });
+    assert!(env.fail(&[by_stranger], &[&stranger]).contains("NotRecorder"));
+    assert!(env.fail(&[beat_ix(&env, &m, 50_001)], &[]).contains("BadParams"));
+    let by_oracle = ix(swing::ID, swing::accounts::RecordBeat { recorder: env.oracle.pubkey(), config: config(), market: m.key, feed: env.feed }, swing::instruction::RecordBeat { drift_ppm: 17_000 });
+    let oracle = env.oracle.insecure_clone();
+    env.ok(&[by_oracle], &[&oracle]);
+    let mk: swing::SwingMarket = env.get(&m.key);
+    assert_eq!((mk.beat_ppm, mk.drift_ppm), (817_000, 17_000));
+    assert!(env.fail(&[beat_ix(&env, &m, 0)], &[]).contains("AlreadyRecorded"));
+
+    // The line rose 1.5 but the clock gave 1.7: the leader didn't beat the clock, so Down.
+    env.set_time(start + 301);
+    env.publish(815_000, start + 301);
+    env.ok(&[ix(swing::ID, record(&env, &m), swing::instruction::Resolve {})], &[]);
+    assert_eq!(env.get::<swing::SwingMarket>(&m.key).status, swing::STATUS_DOWN);
+
+    // A negative drift (the line falls toward a draw) can make a small fall a win for Up.
+    let start2 = start + 600;
+    let m2 = create_market(&mut env, start2);
+    env.set_time(start2 + 2);
+    env.publish(550_000, start2 + 2);
+    env.ok(&[beat_ix(&env, &m2, -2_000)], &[]);
+    env.set_time(start2 + 301);
+    env.publish(549_000, start2 + 301);
+    env.ok(&[ix(swing::ID, record(&env, &m2), swing::instruction::Resolve {})], &[]);
+    assert_eq!(env.get::<swing::SwingMarket>(&m2.key).status, swing::STATUS_UP);
+
+    // Not recorded within 90 s of the start: too late to record, and the window is 50/50.
+    let start3 = start2 + 600;
+    let m3 = create_market(&mut env, start3);
+    env.set_time(start3 + 2);
+    env.publish(600_000, start3 + 2);
+    env.set_time(start3 + 91);
+    env.publish(600_000, start3 + 91);
+    assert!(env.fail(&[beat_ix(&env, &m3, 0)], &[]).contains("RecordTooLate"));
+    env.ok(&[ix(swing::ID, record(&env, &m3), swing::instruction::ResolveInvalid {})], &[]);
+    assert_eq!(env.get::<swing::SwingMarket>(&m3.key).status, swing::STATUS_HALF);
 }

@@ -9,6 +9,7 @@ import { houseBook, walk, type Book } from './book'
 import { swingQuote as houseSwing } from './house'
 import { valueAt } from '../model/series'
 import type { Feed, FeedSet, Play, Result } from './feed'
+import { ARM_S } from './premium'
 
 // --- Parameters (docs/contracts.md §5, §6) -------------------------------------
 
@@ -33,7 +34,9 @@ export const RATIOS = { cancel: 0.73, maintenance: 0.5, backstop: 0.2, highRisk:
 /** Funding with mark at index: F = m * clamp(I, -R, R) per 8 hours, paid hourly. */
 export const FUNDING_8H = 0.0001
 export const FUNDING_PER_S = FUNDING_8H / 8 / 3600
-export const TP_SLIPPAGE = 0.0025
+/** Take profit closes within 2% of the mark. The program's default, Phoenix's 0.25%, is narrower
+ * than the house's half spread (0.2¢), so it would sell nothing; the app sends 2% with each one. */
+export const TP_SLIPPAGE = 0.02
 export const SL_SLIPPAGE = 0.1
 export const MAX_CROSS = 8
 export const FAUCET = 1_000
@@ -102,7 +105,13 @@ export interface Trigger {
   /** Kept for accounts saved before triggers filled at the play; no longer used. */
   waiting: boolean
   via: Via
+  /** Event triggers: what arming it cost (dollars, paid to the house up front) and when it lapses (unix s). */
+  premium?: number
+  until?: number | null
 }
+
+/** How long an event trigger stays armed: ARM_S live, scaled down with the replay's short windows. */
+export const armS = (fs: Pick<FeedSet, 'windowS'>) => Math.round((ARM_S * fs.windowS) / 300)
 
 export interface Hold {
   key: string
@@ -159,6 +168,15 @@ export interface Ctx {
   fs: FeedSet
   /** Swing price to beat or final price: the Feed's TWAP at time t. */
   twap(r: Result, t: number): number | null
+  /** The clock's drift over a window starting at t (lib/sim/drift.ts): added to its start to make the price to beat. 0 if absent. */
+  drift?(r: Result, t: number): number
+}
+
+/** A window's price to beat: the TWAP at its start plus the clock's drift (swing's record_beat). */
+export function beatOf(ctx: Ctx, r: Result, start: number): { beat: number | null; drift: number } {
+  const at = ctx.twap(r, start)
+  const drift = at === null ? 0 : ctx.drift?.(r, start) ?? 0
+  return { beat: at === null ? null : Math.min(1, Math.max(0, Math.round((at + drift) * 1e6) / 1e6)), drift }
 }
 
 export const feedOf = (fs: FeedSet, r: Result): Feed | undefined => (r === 'share' ? fs.share : fs.feeds.find((f) => f.result === r))
@@ -372,28 +390,20 @@ export function setTpSl(a: Account, r: Result, tp: number | null, sl: number | n
   return { ...a, cross: a.cross.map((p) => (p.result === r ? { ...p, tp, sl } : p)) }
 }
 
-export function addTrigger(a: Account, fs: FeedSet, t: Omit<Trigger, 'id' | 'seq' | 'placed' | 'waiting'>): Out {
-  if (feedOf(fs, t.result)?.status === 'final') return fail(a, 'This market has settled.')
-  const trig: Trigger = { ...t, id: id(a, 't'), seq: fs.playSeq, placed: fs.now, waiting: false }
-  return { a: { ...a, triggers: [...a.triggers, trig], n: a.n + 1 }, ok: true, message: 'Trigger set' }
-}
-
-/** Lock profit: a fully covered isolated account holding the hedge (§7). */
-export function openIsolated(a: Account, fs: FeedSet, r: Result, side: 'long' | 'short', size: number, label: string, via: Via): Out {
-  const f = feedOf(fs, r)
-  if (!f || f.status === 'final') return fail(a, 'This market has settled.')
-  const book = perpsBook(fs, r, a, size)
-  if (book.paused) return fail(a, f.reason ?? 'The book is paused.')
-  const w = walk(side === 'long' ? book.asks : book.bids, size)
-  if (w.filled < 0.01) return fail(a, 'Nothing to fill.')
-  const fee = w.notional * TAKER
-  const worst = side === 'short' ? w.filled * (1 - w.avg) : w.filled * w.avg
-  const collateral = worst + w.notional * 0.01
-  if (a.cash - fee < collateral) return fail(a, `This needs ${money(collateral + fee)} in the account.`)
-  const iso: Isolated = { id: id(a, 'i'), result: r, size: side === 'long' ? w.filled : -w.filled, entry: w.avg, funding: 0, tp: null, sl: null, opened: fs.now, collateral, covered: true, label }
-  let b: Account = { ...a, cash: a.cash - fee - collateral, isolated: [...a.isolated, iso], n: a.n + 1 }
-  b = log(b, { t: fs.now, product: 'perps', result: r, what: label, size: iso.size, price: w.avg, fee, pnl: null, via })
-  return { a: note(b, fs.now, `${label}: ${side} ${w.filled.toLocaleString()} ${f.short} at ${c(w.avg)}, covered`, 'up'), ok: true, message: 'Locked' }
+/**
+ * Arm an event trigger, as the program does: never while the Feed is halted (a score may
+ * already be in), and for a premium paid to the house up front (lib/sim/premium.ts). It
+ * stays armed for armS(fs), then lapses.
+ */
+export function addTrigger(a: Account, fs: FeedSet, t: Omit<Trigger, 'id' | 'seq' | 'placed' | 'waiting' | 'until'>): Out {
+  const f = feedOf(fs, t.result)
+  if (f?.status === 'final') return fail(a, 'This market has settled.')
+  if (f?.status === 'halted') return fail(a, 'Triggers can’t be armed while the market is halted: a score may already be in.')
+  if (t.do.kind === 'close' && !a.cross.some((p) => p.result === t.result)) return fail(a, 'No position to close.')
+  const premium = t.premium ?? 0
+  if (premium > a.cash + 1e-9) return fail(a, `Arming costs ${money(premium)}; the account has ${money(a.cash)}.`)
+  const trig: Trigger = { ...t, premium, id: id(a, 't'), seq: fs.playSeq, placed: fs.now, waiting: false, until: fs.now + armS(fs) }
+  return { a: { ...a, cash: a.cash - premium, triggers: [...a.triggers, trig], n: a.n + 1 }, ok: true, message: premium ? `Trigger armed for ${money(premium)}` : 'Trigger set' }
 }
 
 export function closeIsolated(a: Account, fs: FeedSet, iid: string, via: Via): Out {
@@ -422,7 +432,10 @@ export function windowAt(fs: FeedSet, r: Result, t = fs.now): Window {
 export interface Quote {
   /** Fair chance of Up. */
   fair: number
+  /** The price to beat: the line at the start plus the clock's drift. */
   beat: number | null
+  /** The clock's drift in it (null until the price to beat is set). */
+  drift: number | null
   /** TWAP now: what the window is being judged on. */
   live: number | null
   up: { bid: number; ask: number }
@@ -437,16 +450,16 @@ export interface Quote {
 export function swingQuote(ctx: Ctx, w: Window, sigma: number, a: Account | null = null): Quote {
   const f = feedOf(ctx.fs, w.result)
   const now = ctx.fs.now
-  const beat = now >= w.start ? ctx.twap(w.result, w.start) : null
+  const { beat, drift } = now >= w.start ? beatOf(ctx, w.result, w.start) : { beat: null, drift: 0 }
   const live = ctx.twap(w.result, Math.min(now, w.end))
   const mine = a?.swing.find((h) => h.key === w.key)
   // The house sold this trader their Up as a mint, so it holds the matching Down, and the other way round.
-  const hq = houseSwing(live, beat, sigma, Math.max(0, w.end - Math.max(now, w.start)), ctx.fs.windowS, (mine?.up ?? 0) - (mine?.down ?? 0))
+  const hq = houseSwing(live, beat, sigma, Math.max(0, w.end - Math.max(now, w.start)), ctx.fs.windowS, (mine?.up ?? 0) - (mine?.down ?? 0), drift)
   const fair = now >= w.start ? hq.fair : 0.5
   const up = { bid: hq.bid, ask: hq.ask }
   const paused = !f || f.status !== 'live' || now >= w.end || !hq.quoting
   return {
-    fair, beat, live, up, down: { bid: Math.round((1 - up.ask) * 100) / 100, ask: Math.round((1 - up.bid) * 100) / 100 }, paused,
+    fair, beat, drift: beat === null ? null : drift, live, up, down: { bid: Math.round((1 - up.ask) * 100) / 100, ask: Math.round((1 - up.bid) * 100) / 100 }, paused,
     reason: now >= w.end ? 'This window has ended' : f?.status !== 'live' ? f?.reason ?? 'Paused' : !hq.quoting ? 'The house stops quoting just before the end' : null,
     depth: hq.size,
   }
@@ -592,7 +605,11 @@ export function step(a0: Account, ctx: Ctx): Account {
       if (r === 'cancel') { a = cancelTrigger(a, t.id); a = note(a, fs.now, `Trigger cancelled: “${p.label}” came first`, 'info'); cancelled = true; break }
       if (r === 'fire') { hit = p; break }
     }
-    if (cancelled || !hit) continue
+    if (cancelled) continue
+    if (!hit) {
+      if (t.until && fs.now > t.until) { a = cancelTrigger(a, t.id); a = note(a, fs.now, `Trigger lapsed: no score in its ${Math.round(armS(fs) / 60) || 1} minutes`, 'info') }
+      continue
+    }
     const f0 = feedOf(fs, t.result)
     const before = f0 ? [...f0.line].reverse().find(([x]) => x < hit!.t)?.[1] ?? f0.price : null
     if (!f0 || before === null || before === undefined) continue
@@ -608,8 +625,14 @@ export function step(a0: Account, ctx: Ctx): Account {
       const buy = t.do.side === 'long'
       r = placePerp(a, at, { result: t.result, side: buy ? 'buy' : 'sell', size: t.do.size, type: 'market', limit: buy ? m * (1 + t.slippage) : m * (1 - t.slippage), via: 'keeper', what: `Trigger: ${t.do.side}` })
     }
-    a = cancelTrigger(r.ok ? r.a : a, t.id)
-    a = note(a, fs.now, r.ok ? `Trigger fired: ${r.message.toLowerCase()} at ${c(m)}` : `Trigger couldn’t fill: ${r.message}`, r.ok ? 'up' : 'down')
+    if (r.ok) {
+      a = cancelTrigger(r.a, t.id)
+      a = note(a, fs.now, `Trigger filled: ${r.message.toLowerCase()} at ${c(m)}`, 'up')
+    } else {
+      // As on chain: a trigger that fills nothing isn't spent; it waits for the next play.
+      a = { ...a, triggers: a.triggers.map((x) => (x.id === t.id ? { ...x, seq: hit!.seq } : x)) }
+      a = note(a, fs.now, `Trigger missed at “${hit.label}”: ${r.message} It waits for the next play.`, 'down')
+    }
   }
 
   // Liquidation (§6.8): never while a Feed the account holds is Halted; covered isolated accounts never.
@@ -642,7 +665,7 @@ export function step(a0: Account, ctx: Ctx): Account {
   for (const h of a.swing) {
     if (h.outcome !== null) continue
     let x = h
-    if (x.beat === null && fs.now >= x.start) x = { ...x, beat: ctx.twap(x.result, x.start) }
+    if (x.beat === null && fs.now >= x.start) x = { ...x, beat: beatOf(ctx, x.result, x.start).beat }
     if (fs.now >= x.end + 1) {
       const fin = ctx.twap(x.result, x.end)
       const call = swingCall(x.beat, fin)

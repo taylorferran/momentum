@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { Game, Market, UnifiedPosition, ViewState, WordState } from '../lib/model/types'
+import type { Game, Market, UnifiedPosition, ViewState } from '../lib/model/types'
 import { teamByCode } from '../lib/matching/teams'
 import { around, joinSeries, SeriesBuf, valueAt, type Point } from '../lib/model/series'
 import { MoveDetector } from '../lib/model/moves'
@@ -14,9 +14,8 @@ import { fair, impliedFromAmerican, sameBets } from '../lib/model/compare'
 import { affects, holdings, movers } from '../lib/model/affects'
 import { markers } from '../lib/model/markers'
 import { gameFor, tokenFor } from '../lib/matching/listed'
-import { mentions } from '../lib/model/words'
-import { parseRss } from '../lib/adapters/news'
-import { findPlayer, keyPlays, parseScoreboard, playTime, type Play } from '../lib/adapters/espn'
+import { parseRss, said } from '../lib/adapters/news'
+import { keyPlays, parseScoreboard, playTime, type Play } from '../lib/adapters/espn'
 import { fixtureSchema } from '../lib/replay/fixture'
 import { ReplayEngine } from '../lib/replay/engine'
 import { Ctx, type LiveValue } from '../lib/client/live'
@@ -27,7 +26,7 @@ import { Feed } from '../components/Feed'
 const game = (over: Partial<Game> = {}): Game => ({
   id: 'nba-2026-12-01-mem-phi', league: 'nba', away: teamByCode('nba', 'mem')!, home: teamByCode('nba', 'phi')!,
   startsAt: '2026-12-02T00:00:00Z', status: 'live', score: { home: 60, away: 55, period: 'Q3', clock: '4:00' },
-  externalIds: { jupiterEventIds: [], mentionedMarketIds: [] }, ...over,
+  externalIds: { jupiterEventIds: [] }, ...over,
 })
 const market = (over: Partial<Market>): Market => ({
   id: 'm', venue: 'polymarket', gameId: 'g', kind: 'winner', title: 't', yesPrice: 0.5, noPrice: null, volume: 10_000,
@@ -77,21 +76,19 @@ test('what a position needs, and what it is worth if it ended now', () => {
   assert.equal(yesNow(home, g), true)
   assert.equal(yesNow(spread, g), false)
   assert.equal(yesNow(total, g), false)
-  assert.equal(need(pos({ marketId: 'h' }), home, undefined, g).text, '76ers lead by 5')
-  assert.equal(need(pos({ marketId: 'h', side: 'no' }), home, undefined, g).text, 'Needs Grizzlies to make up 5 points')
-  assert.deepEqual(need(pos({ marketId: 's' }), spread, undefined, g), { standing: 'losing', text: 'Needs 1 point more to cover' })
-  assert.deepEqual(need(pos({ marketId: 's', side: 'no' }), spread, undefined, g), { standing: 'winning', text: 'Covering by 0.5' })
-  assert.equal(need(pos({ marketId: 'o' }), total, undefined, g).text, 'Needs 106 points more, 115 so far')
-  assert.equal(need(pos({ marketId: 'o', side: 'no' }), total, undefined, g).text, 'Room for 105 points more, 115 so far')
+  assert.equal(need(pos({ marketId: 'h' }), home, g).text, '76ers lead by 5')
+  assert.equal(need(pos({ marketId: 'h', side: 'no' }), home, g).text, 'Needs Grizzlies to make up 5 points')
+  assert.deepEqual(need(pos({ marketId: 's' }), spread, g), { standing: 'losing', text: 'Needs 1 point more to cover' })
+  assert.deepEqual(need(pos({ marketId: 's', side: 'no' }), spread, g), { standing: 'winning', text: 'Covering by 0.5' })
+  assert.equal(need(pos({ marketId: 'o' }), total, g).text, 'Needs 106 points more, 115 so far')
+  assert.equal(need(pos({ marketId: 'o', side: 'no' }), total, g).text, 'Room for 105 points more, 115 so far')
   const before = game({ status: 'scheduled', score: undefined })
-  assert.equal(need(pos({ marketId: 's' }), spread, undefined, before).text, 'Needs 76ers to win by 6 or more')
-  assert.equal(need(pos({ marketId: 's', side: 'no' }), spread, undefined, before).text, 'Needs Grizzlies to lose by 5 or fewer, or win')
-  const w: WordState = { id: 'w', gameId: 'g', marketId: 'w', label: 'bona', status: 'waiting', count: 0, threshold: 1 }
-  assert.equal(need(pos({ word: 'bona', marketId: 'w' }), undefined, w, g).standing, 'losing')
+  assert.equal(need(pos({ marketId: 's' }), spread, before).text, 'Needs 76ers to win by 6 or more')
+  assert.equal(need(pos({ marketId: 's', side: 'no' }), spread, before).text, 'Needs Grizzlies to lose by 5 or fewer, or win')
   const e = endsNow([
-    pos({ marketId: 'h' }), pos({ id: '2', marketId: 'o' }), pos({ id: '3', word: 'bona', marketId: 'w', side: 'no', costUsd: 4 }),
-    pos({ id: '4', marketId: 'h', costUsd: null }), pos({ id: '5', marketId: 'x' }), pos({ id: '6', tokens: true }),
-  ], { h: home, o: total }, { w }, g)
+    pos({ marketId: 'h' }), pos({ id: '2', marketId: 'o' }), pos({ id: '3', marketId: 's', side: 'no', costUsd: 4 }),
+    pos({ id: '4', marketId: 'h', costUsd: null }), pos({ id: '5', marketId: 'x' }),
+  ], { h: home, o: total, s: spread }, g)
   assert.deepEqual(e, { pnlUsd: 5 - 5 + 6, decided: 3, left: 2 })
 })
 
@@ -101,7 +98,7 @@ test('a level game decides nothing outside soccer, and soccer has draws', () => 
   const epl = game({ league: 'epl', home: teamByCode('epl', 'ars')!, away: teamByCode('epl', 'che')!, score: { home: 1, away: 1 } })
   assert.equal(yesNow(market({ pick: 'home' }), epl), false)
   assert.equal(yesNow(market({ pick: 'draw' }), epl), true)
-  assert.equal(need(pos({ side: 'no' }), market({ pick: 'home' }), undefined, epl).text, 'Needs Arsenal not to win')
+  assert.equal(need(pos({ side: 'no' }), market({ pick: 'home' }), epl).text, 'Needs Arsenal not to win')
 })
 
 test('the same bet lines up across sources, and an ambiguous World token does not', () => {
@@ -141,13 +138,12 @@ test('a World winner token is tied to the game it was listed eight days before',
 })
 
 test('what affects a wallet is what it holds', () => {
-  const h = holdings([pos({ marketId: 'h' }), pos({ id: '2', marketId: 'w', word: 'bona', venue: 'mentioned' })])
+  const h = holdings([pos({ marketId: 'h' }), pos({ id: '2', marketId: 'w' })])
   const ev = { id: 'e', gameId: 'g', at: '', source: 'espn' as const, title: '' }
   assert.equal(affects({ ...ev, kind: 'score' }, h), true)
   assert.equal(affects({ ...ev, kind: 'move', marketIds: ['other'] }, h), false)
   assert.equal(affects({ ...ev, kind: 'news', marketIds: ['w'] }, h), true)
-  const onlyWord = holdings([pos({ marketId: 'w', word: 'bona', venue: 'mentioned' })])
-  assert.equal(affects({ ...ev, kind: 'score' }, onlyWord), false, 'a basket says nothing about a word')
+  assert.equal(affects({ ...ev, kind: 'score' }, holdings([pos({ status: 'settled' })])), false, 'a settled bet is touched by nothing')
   assert.equal(affects({ ...ev, kind: 'status' }, holdings([])), false)
   const base = { price: 0.5, at: '2026-12-02T00:00:00Z' }
   const list = movers([market({ id: 'a', yesPrice: 0.6, base }), market({ id: 'b', yesPrice: 0.3, base }), market({ id: 'c', yesPrice: 0.9, base, volume: 10 }), market({ id: 'd', yesPrice: 0.9, base, pick: 'under' })])
@@ -163,7 +159,7 @@ test('one swing is credited to one moment', () => {
 })
 
 test('headlines: whole words, entities decoded, unsafe links dropped', () => {
-  assert.ok(mentions('Sixers’ Bona starts', 'bona') && !mentions('Bonanza in Philly', 'Bona') && mentions('Mbappé scores', 'Mbappé'))
+  assert.ok(said('Sixers’ Bona starts', 'bona') && !said('Bonanza in Philly', 'Bona') && said('Mbappé scores', 'Mbappé'))
   const xml = `<rss><item><title>A &amp; B&#39;s &lt;b&gt; - Outlet</title><link>https://x.y/1</link><pubDate>Tue, 01 Dec 2026 18:58:00 GMT</pubDate><source url="u">Outlet</source></item>
     <item><title>Bad</title><link>javascript:alert(1)</link><pubDate>Tue, 01 Dec 2026 18:58:00 GMT</pubDate></item><item><title>No date</title><link>https://x.y/2</link></item></rss>`
   assert.deepEqual(parseRss(xml), [{ title: "A & B's <b>", url: 'https://x.y/1', source: 'Outlet', at: '2026-12-01T18:58:00.000Z' }])
@@ -187,9 +183,6 @@ test('ESPN: scoreboard, squads and key plays', () => {
     }],
   }] })
   assert.deepEqual([g!.home.code, g!.away.code, g!.score?.home, g!.score?.period, g!.tv], ['phi', 'mem', 101, 'OT', ['NBC']])
-  assert.deepEqual(findPlayer('bona', [{ side: 'home', players: [{ name: 'Adem Bona', last: 'Bona' }] }]), { side: 'home', name: 'Adem Bona' })
-  const twice = [{ side: 'home' as const, players: [{ name: 'A Brown', last: 'Brown' }] }, { side: 'away' as const, players: [{ name: 'B Brown', last: 'Brown' }] }]
-  assert.equal(findPlayer('Brown', twice), null, 'two players share the name')
   const p = (id: string, over: Partial<Play>): Play => ({ id, at: start(id), text: id, label: '', scoring: false, points: 0, home: 0, away: 0, clock: 'Q1 5:00', homeWin: 0.5, ...over })
   const start = (id: string) => new Date(Date.parse('2026-12-02T00:00:00Z') + Number(id) * 1000).toISOString()
   const plays = [p('1', { scoring: true, home: 2 }), p('2', { text: 'X enters the game for Y', homeWin: 0.6 }), p('3', { scoring: true, home: 5, homeWin: 0.6 }), p('4', { label: 'End Period', text: 'End of the 1st Quarter', homeWin: 0.6 })]
@@ -199,7 +192,7 @@ test('ESPN: scoreboard, squads and key plays', () => {
 
 // ── The real game ────────────────────────────────────────
 
-const fixture = fixtureSchema.parse(JSON.parse(readFileSync(new URL('../fixtures/replay-nba-min-okc.json', import.meta.url), 'utf8')))
+const fixture = fixtureSchema.parse(JSON.parse(readFileSync(new URL('../fixtures/replay-epl-ars-tot.json', import.meta.url), 'utf8')))
 const GAME = fixture.focusGameId
 const MIN = 60_000
 const at = (min: number): ViewState => {
@@ -207,16 +200,16 @@ const at = (min: number): ViewState => {
   e.seek(min * MIN)
   return {
     ...e.records(GAME),
-    meta: { mode: 'replay', serverTime: e.clock, wallet: null, walletKind: 'demo', sources: [], venues: ['mentioned', 'world', 'polymarket', 'kalshi'], replay: { title: fixture.title, kind: 'recorded', t: min * MIN, duration: fixture.durationMs, playing: true, speed: 30, gameId: GAME } },
+    meta: { mode: 'replay', serverTime: e.clock, wallet: null, walletKind: 'demo', sources: [], venues: ['world', 'polymarket', 'kalshi'], replay: { title: fixture.title, kind: 'recorded', t: min * MIN, duration: fixture.durationMs, playing: true, speed: 30, gameId: GAME } },
   }
 }
 const noop = async () => undefined
 const html = (state: ViewState, node: React.ReactNode) => renderToStaticMarkup(
-  <Ctx.Provider value={{ state, link: 'open', sid: 's', wallet: null, signedIn: false, connect: noop, disconnect: noop, signIn: noop, replay: noop, viewing: null, view: () => undefined, replaying: true, setReplaying: () => undefined, alerts: false, setAlerts: async () => null } satisfies LiveValue}>{node}</Ctx.Provider>)
+  <Ctx.Provider value={{ state, link: 'open', sid: 's', wallet: null, connect: noop, disconnect: noop, replay: noop, viewing: null, view: () => undefined, replaying: true, setReplaying: () => undefined, alerts: false, setAlerts: async () => null } satisfies LiveValue}>{node}</Ctx.Provider>)
 const text = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ')
 
 test('the real game plays through every screen', () => {
-  for (const t of [0, 5, 12, 30, 70, 116, 145, 158, 161]) {
+  for (const t of [0, 5, 12, 30, 49, 60, 103, 110, 122, 125]) {
     const s = at(t)
     for (const node of [<GameView key="g" id={GAME} />, <Games key="s" />]) {
       const out = html(s, node)
@@ -226,11 +219,11 @@ test('the real game plays through every screen', () => {
 })
 
 test('the swing, the play beside it, and what it means to the wallet are on the page', () => {
-  const s = at(145)
+  const s = at(110)
   const out = text(html(s, <GameView id={GAME} />))
-  for (const v of ['If it ended now', 'Win chance, ESPN', 'Ajay Mitchell makes 23-foot three point jumper']) assert.ok(out.includes(v), v)
+  for (const v of ['If it ended now', 'Goal! Tottenham Hotspur 1, Arsenal 1']) assert.ok(out.includes(v), v)
   const events = Object.values(s.events)
-  assert.ok(events.some((e) => e.kind === 'move') && events.some((e) => e.kind === 'trade' && e.source === 'mentioned'))
+  assert.ok(events.some((e) => e.kind === 'move') && events.some((e) => e.kind === 'score'))
   assert.ok(events.every((e) => Date.parse(e.at) <= Date.parse(s.meta.serverTime)), 'nothing from the future')
   assert.ok(Object.values(s.series).some((p) => p.key === `pnl:${GAME}`))
   assert.match(text(html(s, <Feed events={events} positions={Object.values(s.positions)} />)), /You hold this/)
@@ -239,10 +232,8 @@ test('the swing, the play beside it, and what it means to the wallet are on the 
 test('it ends the way it really ended', () => {
   const s = at(fixture.durationMs / MIN)
   const g = s.games[GAME]!
-  assert.deepEqual([g.status, g.score?.away, g.score?.home], ['final', 113, 106])
-  const said = Object.values(s.words).filter((w) => w.status === 'said').map((w) => w.label).sort()
-  assert.deepEqual(said, ['Charlotte', 'Differential', 'Randle'])
-  assert.match(Object.values(s.words).find((w) => w.label === 'Randle')!.snippet!, /Julius Randle/)
+  assert.deepEqual([g.status, g.score?.away, g.score?.home], ['final', 1, 1])
+  assert.deepEqual(Object.values(s.markets).filter((m) => m.outcome).map((m) => m.pick), ['draw', 'draw'])
   for (const m of Object.values(s.markets)) assert.equal(m.status, 'resolved', m.title)
 })
 

@@ -5,7 +5,7 @@ import type { FeedEvent } from '@/lib/model/types'
 import { affects, holdings } from '@/lib/model/affects'
 import { useLive } from '@/lib/client/live'
 
-const KINDS = new Set<FeedEvent['kind']>(['word', 'score', 'move', 'injury', 'status'])
+const KINDS = new Set<FeedEvent['kind']>(['score', 'move', 'injury', 'status'])
 
 /** Browser alerts for what touches your positions, only while this tab is in the background. */
 export function Alerts() {

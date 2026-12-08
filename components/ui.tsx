@@ -9,7 +9,6 @@ import { usd } from '@/lib/model/format'
 import { useFlash } from '@/lib/client/live'
 
 const ICON: Partial<Record<Venue, { src: string; bg: string; pad: string }>> = {
-  mentioned: { src: '/venues/mentioned.svg', bg: 'bg-black', pad: 'p-[18%]' },
   world: { src: '/venues/world.png', bg: 'bg-black', pad: '' },
   polymarket: { src: '/venues/polymarket.png', bg: 'bg-black', pad: '' },
   kalshi: { src: '/venues/kalshi.png', bg: 'bg-black', pad: '' },

@@ -16,7 +16,7 @@ import { deposit, faucet, withdraw } from './chainActions'
 
 export type FundsMode = 'deposit' | 'withdraw'
 
-const cancelled = (m: string) => (/reject|cancel|denied/i.test(m) ? 'Cancelled in Solflare.' : m)
+const cancelled = (m: string) => (/reject|cancel|denied/i.test(m) ? 'Cancelled in your wallet.' : m)
 
 export function FundsSheet({ onClose, start = 'deposit' }: { onClose: () => void; start?: FundsMode }) {
   const { wallet } = useLive()
@@ -52,7 +52,7 @@ export function FundsSheet({ onClose, start = 'deposit' }: { onClose: () => void
           return { sig: r.signature, text: r.dollars > 0 ? `Added ${money(r.dollars)} test gUSDC` : 'Added test gUSDC to your wallet' }
         })}
         className="pill-accent mt-4 h-12 w-full rounded-[14px] text-[16px] font-medium disabled:opacity-60">
-        {busy === 'faucet' ? 'Check Solflare' : 'Get test gUSDC'}
+        {busy === 'faucet' ? 'Check your wallet' : 'Get test gUSDC'}
       </button>
       <p className="mt-1.5 text-center text-[12px] text-dim">Once a day. gUSDC is a test dollar, worth nothing.</p>
 
@@ -83,7 +83,7 @@ export function FundsSheet({ onClose, start = 'deposit' }: { onClose: () => void
           {mode === 'deposit' ? `Your wallet holds ${b ? money(b.cash) : '-'} gUSDC.` : `Money held as margin on open positions stays in the account.`}
         </p>
         <button disabled={!wallet || busy !== null || !(n > 0)} className="pill mt-3 h-12 w-full rounded-[14px] text-[16px] font-medium disabled:opacity-60">
-          {busy === 'move' ? 'Check Solflare' : mode === 'deposit' ? 'Deposit from wallet' : 'Withdraw to wallet'}
+          {busy === 'move' ? 'Check your wallet' : mode === 'deposit' ? 'Deposit from wallet' : 'Withdraw to wallet'}
         </button>
       </form>
 

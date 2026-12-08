@@ -12,10 +12,16 @@ import { GameClock, groupPositions, Loading, sortGames, Standing } from './Games
 import { WalletPicker } from './Nav'
 import { MissingSources, PositionRow } from './Positions'
 import { Pnl, VenueIcon } from './ui'
+import { useBalances, type MomentumPosition } from '@/lib/client/chain'
+import type { Game } from '@/lib/model/types'
 
 /** Every position this wallet holds, whichever game it's on. */
 export function PositionsPage() {
-  const { state, link } = useLive()
+  const { state, link, wallet } = useLive()
+  // Momentum's own Perps positions, read from devnet for the connected wallet.
+  const live = state?.meta.mode === 'live'
+  const bal = useBalances(wallet?.account.address ?? null, live)
+  const momentum = bal?.held ?? []
   const [only, setOnly] = useState<Venue | null>(null)
   const [adding, setAdding] = useState(false)
   const { held, other, all } = useMemo(() => {
@@ -24,7 +30,7 @@ export function PositionsPage() {
   }, [state?.positions, state?.games, only])
 
   if (!state) return <Loading lost={link === 'lost'} />
-  if (!all.length) {
+  if (!all.length && !momentum.length) {
     const none = state.meta.walletKind === 'none'
     const loading = state.meta.sources.some((s) => s.id.startsWith('pos-') && s.state === 'loading')
     return (
@@ -35,7 +41,7 @@ export function PositionsPage() {
         </p>
         {none && <button onClick={() => setAdding(true)} className="pill-accent mt-6 h-12 rounded-[14px] px-7 text-[15px] font-medium">Add wallet</button>}
         <div className="mt-6"><MissingSources /></div>
-        {adding && <WalletPicker paste onClose={() => setAdding(false)} />}
+        {adding && <WalletPicker onClose={() => setAdding(false)} />}
       </div>
     )
   }
@@ -51,6 +57,7 @@ export function PositionsPage() {
       </ChipRow>
       <div className="mt-3"><MissingSources /></div>
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
+        {momentum.length > 0 && <MomentumPanel rows={momentum} games={state.games} />}
         {games.map((g) => {
           const mine = held.get(g.id)!
           return (
@@ -79,6 +86,36 @@ export function PositionsPage() {
 }
 
 /** What the wallet's money is in, by source. */
+const OUTCOME_SIDE = ['home', 'away', 'draw'] as const
+
+/** Perps positions on Momentum's own markets (devnet, test dollars), each linking to its game's Perps page. */
+function MomentumPanel({ rows, games }: { rows: MomentumPosition[]; games: Record<string, Game> }) {
+  const total = rows.reduce((s, r) => s + (r.pnl ?? 0), 0)
+  return (
+    <Panel title="Momentum Perps (test dollars)">
+      <p className="-mt-2 mb-1 flex items-baseline justify-between text-xs text-muted"><span>Your trading account on devnet, priced at each Feed.</span><Pnl value={total} className="text-base font-medium" /></p>
+      <ul className="divide-y divide-line">
+        {rows.map((r, i) => {
+          const g = games[r.gameId]
+          const side = OUTCOME_SIDE[r.outcome] ?? 'home'
+          const what = side === 'draw' ? 'Draw' : g ? `${g[side].short} to win` : `${side} to win`
+          return (
+            <li key={`${r.gameId}${r.outcome}${i}`}>
+              <Link href={`/game/${r.gameId}/perps`} className="flex items-center justify-between gap-3 py-3 hover:text-ink">
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px] font-medium">{what} · <span className={r.contracts > 0 ? 'text-up' : 'text-down'}>{r.contracts > 0 ? 'Up' : 'Down'}</span>{r.locked ? <span className="ml-1 text-[12px] font-normal text-muted">Isolated</span> : null}</span>
+                  <span className="block text-[13px] text-muted tabular-nums">{g ? `${g.away.short} at ${g.home.short} · ` : ''}{Math.abs(r.contracts).toLocaleString()} from {(r.entry * 100).toFixed(1)}¢{r.mark !== null ? ` · now ${(r.mark * 100).toFixed(1)}¢` : ''}</span>
+                </span>
+                {r.pnl === null ? <span className="text-muted">-</span> : <Pnl value={r.pnl} className="text-[15px] font-medium" />}
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </Panel>
+  )
+}
+
 function Composition({ positions, venues }: { positions: UnifiedPosition[]; venues: readonly Venue[] }) {
   const parts = venues.map((v) => ({ v, n: worth(positions.filter((p) => p.venue === v)) })).filter((p) => p.n > 0)
   const sum = parts.reduce((a, p) => a + p.n, 0)

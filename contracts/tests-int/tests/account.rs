@@ -135,6 +135,7 @@ fn args(action: Action, outcome: Outcome, price: u8, shares: u64, kind: OrderTyp
 
 /// A wallet order (the house's way): resting limit orders from its own token accounts.
 fn wallet_order(env: &mut Env, m: &Mkt, u: &Keypair, a: PlaceOrderArgs, makers: &[&Keypair]) -> Instruction {
+    let take = !matches!(a.kind, OrderType::PostOnly);
     let (usdc, up, down) = (env.ata(&u.pubkey()), env.ata_of(&u.pubkey(), &m.up), env.ata_of(&u.pubkey(), &m.down));
     let i = ix(
         swing::ID,
@@ -159,7 +160,8 @@ fn wallet_order(env: &mut Env, m: &Mkt, u: &Keypair, a: PlaceOrderArgs, makers: 
         swing::instruction::PlaceOrder { args: a },
     );
     let extra: Vec<Pubkey> = makers.iter().map(|k| balance_pda(m, &k.pubkey())).collect();
-    with_remaining(i, &extra)
+    let i = with_remaining(i, &extra);
+    if take { relayed(i) } else { i }
 }
 
 /// An order from a trading account, signed by `actor` and paid for by `payer`.
@@ -189,7 +191,7 @@ fn acct_order(env: &Env, m: &Mkt, owner: &Pubkey, actor: &Pubkey, payer: &Pubkey
         swing::instruction::PlaceOrderAcct { args: a },
     );
     let extra: Vec<Pubkey> = makers.iter().map(|k| balance_pda(m, &k.pubkey())).collect();
-    with_remaining(i, &extra)
+    relayed(with_remaining(i, &extra))
 }
 
 fn settle_ix(m: &Mkt, owner: &Pubkey, caller: &Pubkey) -> Instruction {
@@ -299,7 +301,7 @@ fn one_account_trades_swing_with_a_session_key_and_no_sol() {
     // Up wins. Anyone settles (the keeper), and the 6 remaining shares pay $6 into the account.
     env.set_time(start + 2);
     env.publish(500_000, start + 2);
-    env.ok(&[ix(swing::ID, swing::accounts::Record { market: m.key, feed: env.feed }, swing::instruction::RecordBeat {})], &[]);
+    env.ok(&[ix(swing::ID, swing::accounts::RecordBeat { recorder: env.admin.pubkey(), config: swing_cfg(), market: m.key, feed: env.feed }, swing::instruction::RecordBeat { drift_ppm: 0 })], &[]);
     let early = settle_ix(&m, &fan.pubkey(), &relayer.pubkey());
     assert!(env.fail(&[early], &[&relayer]).contains("NotResolved"));
     env.set_time(start + 301);

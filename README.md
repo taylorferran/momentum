@@ -1,71 +1,126 @@
 # Momentum Markets
 
-**Trade the momentum.** A new kind of market: momentum markets trade the swing of an NFL or soccer game while it happens, not its final outcome: Swing (five-minute Up or Down windows on a team's win chance) and Perps (up to 5x on it, Phoenix-style), both priced on the median of World, Polymarket and Kalshi, on Solana devnet. Under them, one screen for every position a Solana wallet holds on the game, with each venue's price side by side, and Lock profit to hedge those bets. Mentioned's word markets are built in but hidden for now (`SHOW_MENTIONED=true` brings them back). Built for Solana's "Game-Day Mode for Prediction Markets" request for startups. It reads every venue over its public API or straight from Solana, and places Mentioned trades through Mentioned's own sign-in and trading proxy, and Polymarket trades through Jupiter.
+**Trade the momentum.** Prediction markets pay you for who wins. Momentum markets pay you for every swing of the game.
 
-## Run
+Momentum Markets is a new kind of market for NFL and Premier League games, on Solana. It doesn't ask who wins at full time. It trades how the game moves while it is being played:
+
+- **Swing.** Five-minute windows on the game's Momentum line: will the home side's chance be higher or lower when the window ends? Buy Up or Down from 1¢ to 99¢. A winning share pays $1 as soon as the window is decided, and the next window opens straight away. That makes a dozen or more markets per game, each paid out within minutes.
+- **Perps.** Go long or short on a result's win chance at up to 5x. You can hold it for a minute or until full time. It settles at 0 or $1 when the game ends, Phoenix-style, on an on-chain order book.
+- **On a play.** An order that fires on something that happens in the game rather than on a price: "if they score, go long", or "close it if they score". It fills at the price from before the goal.
+
+Everything is priced on the **index**: the median of World, Polymarket and Kalshi for that result, read every 3 seconds.
+
+Live on Solana devnet with a test dollar (gUSDC). You deposit once and need no SOL.
+
+## Why a single venue can't just do this
+
+Polymarket, Kalshi and World already let you sell an outcome position mid-game. Three things separate Momentum from them:
+
+1. **The index spans three venues.** A venue can price only from its own book. The index is the middle of three books, so one venue's thin book or one big trade can't move it. Polymarket can't price off Kalshi's book, and neither can see World's.
+2. **Orders fire on plays.** A trigger is armed against the score, not a price, and it fills against the book from before the goal. An outcome venue reprices the instant the goal happens. Its stop orders fire into a price that has already jumped.
+3. **Payouts every five minutes.** A 40 to 45 swing pays +12% held on an outcome market and +82% on a Swing call at 55¢. Settled every window, the game becomes a dozen markets, and a blowout still has something to trade.
+
+## How it runs
+
+```
+ World, Polymarket (via Jupiter), Kalshi ──▶ LiveHub ──▶ the bot ──▶ Feed program (the index, on chain)
+ ESPN, Jupiter scores, the venues' prices ──▶ goal path ─┘            │
+                                                                      ▼
+            browser ──▶ /api/relay ──▶ Kora (pays every fee) ──▶ Swing and Perps programs
+```
+
+The work is split across four programs, the bot and a relay:
+
+- **Four Anchor programs** on devnet (`contracts/`, addresses and deploy slots in `contracts/deployments.md`, IDLs on chain): `gusdc`, `feed`, `swing` and `perps`. Swing and Perps share one order book crate.
+- **The bot** (`pnpm bot`) runs as three separate keys:
+  - the oracle publishes the index;
+  - the keeper opens and settles windows, fires triggers and runs the risk ladder;
+  - the house quotes both sides of every market.
+  Anyone can quote against the house.
+- **The oracle's inputs are on chain.** Each publish carries every venue's price and the time it was read:
+  - The program drops stale readings: an order book older than 20 s, or World's last trade older than 60 s.
+  - It needs fresh Polymarket and Kalshi prices.
+  - It takes the median itself.
+  - It emits every reading (`ReadingsPublished`), so anyone can check a price against the venues.
+
+  This makes the oracle checkable, not trustless. The route to trustless is a signer committee or a Switchboard feed. The instruction already takes raw readings, so neither needs a change to Swing or Perps.
+- **The goal path.** Five sources are read every 2 to 3 s for live games: ESPN's scoreboard, ESPN's play-by-play, Jupiter's scores, Kalshi and Polymarket. When the first of them shows a goal, the bot sends one transaction per result. It does four things in order:
+  1. reposts the house's quotes from before the goal;
+  2. plays the goal on the Feed, which halts it;
+  3. fires the armed triggers;
+  4. pulls the quotes.
+
+  **All timings are from detection.** On devnet the play landed on chain 0.98 s after detection, and the triggers filled at 1.26 s. The time from the goal itself to detection depends on the sources. `pnpm goal:clock` measures it against ESPN's own timestamps.
+- **No SOL needed.** Kora (`pnpm kora`) pays every fee and the rent of a trader's accounts. One Solflare approval hands trading to a session key held in the browser. After that, every order is one tap. The session key can't withdraw.
+- **The speed bump.** Taker orders must be co-signed by the relay, which holds them for 2 s. Nobody can hit the house's quotes faster than it can requote after a play. The paid way to the pre-goal price is a trigger: it costs a premium for 15 minutes of cover and can't be armed while the Feed is halted.
+- **Risk.** The Perps risk ladder runs in this order: cancel risky orders, liquidate through the book, backstop, then auto-deleverage. Nobody is liquidated while the Feed is halted after a goal.
+
+The full design is in `docs/contracts.md`, and the app's architecture is in `SPEC.md`.
+
+## Run it
+
+Node 22+ and pnpm.
 
 ```bash
 pnpm install
-pnpm dev
+pnpm dev          # the app on http://localhost:3100, no keys needed
 ```
 
-Open http://localhost:3100. No keys and no `.env.local` needed. The first load reads World's markets from Solana, which takes about a minute on the public endpoint, then caches them in `.cache/`.
+To trade Swing and Perps on devnet, also run the bot and Kora (`pnpm bot`, `pnpm kora`). `deploy/README.md` covers running them on a Mac or on Railway.
 
 | Command | What it does |
 |---|---|
-| `pnpm test` | World, matching, replay, routes and rendering |
-| `pnpm check:live [wallet] [game-id]` | Reads every source once and prints what it found (reads only) |
-| `pnpm record <game-id> [wallet]` | Records a real game into a replay fixture |
-| `pnpm replay:real` | Rebuilds the real-game replay (Timberwolves at Thunder, Nov 25 2026) |
-| `DATA_MODE=replay pnpm dev` | Only the replay. Live mode offers it too, from the front page |
+| `pnpm test` | 89 tests: venue decoding, matching, replay, routes, Jupiter trading, the Feed, Swing and Perps rules, the devnet coder, every screen |
+| `pnpm typecheck` | Generates Next's route types, then `tsc --noEmit` |
+| `/demo-market` | An NFL game you control on the real devnet programs: start it, make either team score, end it, and watch Swing, Perps and triggers react. Run the bot with `BOT_GAMES` including `demo` |
+| `DATA_MODE=replay pnpm dev` | Practice on a real finished game, Arsenal at Spurs on 2026-12-06, with the venues' real minute prices |
+| `pnpm chain:smoke <game-id>` / `pnpm kora:smoke <game-id>` | Trades once on devnet as a fresh wallet, with SOL or with none |
+| `pnpm goal:drill <game-id>` / `pnpm goal:clock` | Times the goal path on devnet / against ESPN's stamps |
+| `pnpm replay:real [...]` | Builds a replay from any finished game |
 
-## Where the data comes from
+**Wallets.** Every Solana wallet that supports Wallet Standard and can sign works. Solflare is listed first and featured. You can also paste any address to view that wallet read only.
 
-| Source | Markets and prices | Positions | Trading |
-|---|---|---|---|
-| Mentioned | Public API: Yes/No, most-said and free markets | Public API | Yes/No words here, the rest by link |
-| World | Solana: market accounts, token names, last on-chain trade | Solana: token balances, cost from the wallet's own trades | Link to World |
-| Polymarket | Jupiter Prediction API | Jupiter | Buy and sell here through Jupiter (needs `JUP_API_KEY`) |
-| Game | Scores from Jupiter and ESPN; plays, win probability, injuries, form, TV and the sportsbook line from ESPN | | |
-| News | Headlines from Google News, kept only when the title names a team or the word | | |
-| Kalshi | Public API, on unless `SHOW_KALSHI=false`; side and line read from its own wording | None | Link |
+## The business
 
-**World.** A market total names both teams ("BUF@NE Over 43.5"), and an NFL team hosts another once a season, so those are that game. A winner or spread names one team and no date. World lists a game's two winner tokens together about eight days ahead, so a pair listed then is tied to that game and says "matched by listing date" (`lib/matching/listed.ts`, checked against Polymarket's prices on eight teams). Everything else is listed under "By team" with its listing date, and never as this game's market. World posts no live quote on chain, so its prices are the last trade and say so.
+**Revenue:**
 
-## Pages
+- **Swing:** a taker fee on each share bought, using Polymarket's crypto-market formula, `5% × p × (1 − p)`. At 50¢ that is 1.25¢ a share, or 2.5% of the stake.
+- **Perps:**
+  - Phoenix's fees: 3.5 bps taker and 0.5 bps maker;
+  - the house's spread: 0.2¢ either side when the index is still, wider when it moves;
+  - trigger premiums;
+  - funding.
 
-| Page | What it is |
-|---|---|
-| `/` | No wallet: the pitch and one "Add wallet" card, then the games in tabs. With a wallet: your profit and four figures, the game to open now on the right, then the games |
-| `/positions` | Everything the wallet holds, grouped by game, filtered by source |
-| `/game/[id]` | One game: the score, your profit, the line that moved it with the plays pinned on, then Words, Your bets, Plays, Markets and Info. On desktop the picked word trades in the card on the right |
+As an illustration, not data: a Premier League game with $50,000 of Swing stakes and $500,000 of Perps notional would bring in about $1,250 in Swing fees and $175 in Perps fees, plus the house's spread.
 
-### Design
+**What it costs to run:**
 
-One light design in the style of people.fun's profile page: a pale grey page, white cards with hairline edges, one glossy blue for the main action, big numbers with small grey labels, and large text tabs. Screens are `components/screens/HomeScreen.tsx` and `GameScreen.tsx`; every figure comes from `components/screens/data.tsx` (`GameProvider`, `useGame`) and `home.tsx` (`useHome`). The surfaces are utilities in `app/globals.css`. Blue is the main action; green and red mean up and down, and Yes and No.
+| Cost | Now | At launch |
+|---|---|---|
+| **House capital** | Test dollars | **About $20,000 at risk per result** (the house's risk budget, `lib/sim/house.ts`) and **up to about $4,000 per Swing window** (2,000 shares a side). That is **about $60,000 to $70,000 per soccer game** (three results and an open window) and about $45,000 per NFL game. Several games at once multiply it |
+| Data | ESPN and Google News, free and unlicensed | Licensed scores and plays per league. This is the largest line and isn't quoted yet. The venues' own APIs are free |
+| RPC | Free public endpoints, enough for a handful of viewers | A paid mainnet and devnet RPC, from about $50 to $500 a month depending on traffic |
+| Solana | Kora pays about 0.000005 SOL a transaction, plus each trader's account rent once (at most 0.06 SOL) | The same. A Swing window's 0.034 SOL of rent comes back when the window closes (`close_window`); about 0.003 SOL a window stays locked in its two share mints |
+| Hosting | A Mac or Railway for the bot and Kora, Vercel for the site | Railway or a small VM in Europe (Jupiter refuses US servers) |
 
-## How it works
+**Plan for house capital.** The house funds the market making to begin with. Later the Perps program gets a public vault: anyone deposits, shares the house's profit and loss, and waits out a withdrawal delay so nobody can leave just before a goal (`docs/contracts.md` §8.9). Hyperliquid's HLP works the same way. Swing doesn't need the house for long, because any trader can make in its book.
 
-`lib/adapters` has one file per source, each validating every response. `lib/server/live.ts` polls them once for all viewers and only while someone is watching; `lib/replay/engine.ts` plays a fixture. Both produce the same records, and `/api/stream` sends each page the full state, then only what changed (`lib/model/diff.ts`).
+## Roadmap
 
-- **Matching** (`lib/matching`): both teams plus the date, or it stays under "Other positions". Force one in `config/match-overrides.json`: `{ "mentioned:<marketId>": "<game-id>" }` (`maj:` and `free:` too).
-- **The feed** (`lib/server/extras.ts`) is one list per game: scores, plays, price moves, trades, headlines, injuries and words. `lib/model/affects.ts` decides what touches a wallet.
-- **Price lines** are sampled while somebody watches, over Polymarket's own minute history and Mentioned's trades. World's are its actual trades. They travel in 20-point slices (`lib/model/series.ts`), so a new point resends one slice.
-- **"What happened as it moved"** (`lib/model/markers.ts`) pairs the biggest changes with the play at that moment, one play per swing. It is timing, not proof of cause. ESPN stamps some NHL plays in local time labelled UTC; a time outside the game is refused.
-- **Compare** (`lib/model/compare.ts`) lines up a bet only when the side and line are stated exactly. The sportsbook line drops out at the start: it doesn't move after that.
-- **"If it ended now"** (`lib/model/needs.ts`) counts only what the score, or the words said, decide, and says how many it left out.
-- **Past results per word** come from Mentioned's `GET /api/word-history`, and are simply missing where Mentioned doesn't serve it yet.
-- **Unknown figures are never guessed.** A position whose cost or price a source can't give is left out of the totals, and the screen says so. A source that is down is named. Play tokens are never added to dollars.
-- **Trading** is Mentioned's paid Yes/No words only, through Mentioned's own sign-in, trading confirmation and paid RPC proxy, with the same $0.50 to $15 limits.
-- **View a wallet** shows any address read only; "Copy link" shares it (`?wallet=`).
+1. **More competitions.** La Liga, the Champions League and the Bundesliga next. Each needs a team table and source mappings.
+2. **Practice on replays.** Every finished game becomes a replay with its real prices, so a new user can learn Swing and Perps on a game they watched before using real money.
+3. **On-chain session caps.** A session account that enforces the one-tap caps in the program, not the browser.
+4. **The oracle.** A signer committee or Switchboard.
+5. **The public vault** for house capital.
+6. **Mainnet**, gated on a verified build (`solana-verify`), an outside audit, licensed data and a legal review of short-dated sports trading in each market.
 
-## Mentioned's program
+## Known limits
 
-`lib/amm/math.ts` mirrors the Yes/No program's fixed-point maths byte for byte, so a quote here is exactly what the program charges. `lib/amm/sdk.ts` decodes the market account and builds the buy instruction. `lib/client/attestationCopy.ts` is Mentioned's trading confirmation, word for word, because Mentioned records which version a wallet agreed to.
+- **Devnet only, with test dollars.** No real money moves.
+- **One oracle key, run by Momentum's bot.** It is checkable against the readings on chain, but it is not trustless.
+- **The one-tap caps are checked only in the browser.** A session key taken from the browser could trade the whole account until it expires or is revoked. It can never withdraw.
+- **One app instance.** Replay sessions, caches and every rate limit live in memory.
+- **The house is the main liquidity.** If the bot stops, Swing and Perps pause: the pages say "Market maker offline", and the Perps program opens nothing new against a Feed more than 60 s old.
+- **Scores and news come from unlicensed public feeds.** That is fine for a demo, but not for a launch.
 
-## Before a public launch
-
-- A paid RPC, licensed scores, plays and news (ESPN's and Google's feeds are neither licensed nor promised), and a location check per venue (Jupiter blocks US and South Korean IPs).
-- World's own API for live prices and game dates, and permission to show its mark (Polymarket and Jupiter too).
-- Mentioned rate limits by IP, and every Live viewer reaches it from this server's IP.
-- Sessions and caches are in memory: one instance.
+`HACKATHON.md` lists what was built and when.

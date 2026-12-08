@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import { attach, type Attached } from '@/lib/server/hub'
 import { env, isWallet } from '@/lib/server/env'
-import { clientIp, readSession, refuse } from '@/lib/server/request'
+import { clientIp, refuse } from '@/lib/server/request'
 import { diff, type Fingerprint } from '@/lib/model/diff'
 
 export const runtime = 'nodejs'
@@ -25,7 +25,6 @@ export async function GET(req: NextRequest) {
   const gameId = gameParam && /^[a-z0-9-]{5,60}$/.test(gameParam) ? gameParam : null
   const asked = q.get('wallet')
   const wallet = isWallet(asked) ? asked : env.demoWallet
-  const session = readSession(req)
 
   const ip = clientIp(req)
   const total = [...open.values()].reduce((a, b) => a + b, 0)
@@ -36,7 +35,6 @@ export async function GET(req: NextRequest) {
     attached = attach({
       sid, gameId, wallet,
       walletKind: isWallet(asked) ? (q.get('view') === '1' ? 'viewing' : 'connected') : wallet ? 'demo' : 'none',
-      session: session && session.wallet === wallet ? session.token : null,
       replay: q.get('replay') === '1',
     })
   } catch (e) {

@@ -1,5 +1,5 @@
-// The replay path through the real route handlers: stream, controls, paper
-// trade, and the guards in front of them. No server is started.
+// The replay path through the real route handlers: stream and controls, and the
+// guards in front of them. No server is started.
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -9,8 +9,6 @@ import type { ViewState } from '../lib/model/types'
 
 process.env.DATA_MODE = 'replay'
 process.env.REPLAY_FIXTURE = 'replay-nfl-kc-buf.json'
-// The paper trade below buys a Mentioned word, so Mentioned is on here.
-process.env.SHOW_MENTIONED = 'true'
 const SID = 'test-session-0001'
 const GAME = 'nfl-2026-12-06-kc-buf'
 const ORIGIN = { origin: 'http://localhost:3100', host: 'localhost:3100' }
@@ -18,10 +16,9 @@ const ORIGIN = { origin: 'http://localhost:3100', host: 'localhost:3100' }
 const post = (path: string, body: unknown, headers: Record<string, string> = ORIGIN) =>
   new NextRequest(`http://localhost:3100${path}`, { method: 'POST', body: JSON.stringify(body), headers })
 
-test('stream, seek, paper trade, lock', async () => {
+test('stream, seek, next moment', async () => {
   const stream = await import('../app/api/stream/route')
   const replay = await import('../app/api/replay/route')
-  const trade = await import('../app/api/replay/trade/route')
 
   assert.equal((await stream.GET(new NextRequest('http://localhost:3100/api/stream'))).status, 400)
   // Controls need a live session and our own origin.
@@ -57,33 +54,22 @@ test('stream, seek, paper trade, lock', async () => {
 
   const foreign = { origin: 'https://evil.example', host: 'localhost:3100' }
   assert.equal((await replay.POST(post('/api/replay', { sid: SID, action: 'pause' }, foreign))).status, 403)
-  assert.equal((await trade.POST(post('/api/replay/trade', { sid: SID, marketId: 'x', side: 'yes', amountUsd: 5 }, {}))).status, 403)
 
   assert.equal((await replay.POST(post('/api/replay', { sid: SID, action: 'pause' }))).status, 200)
-  await replay.POST(post('/api/replay', { sid: SID, action: 'seek', value: 80_000 }))
-  const word = Object.values(first.markets).find((m) => m.title === 'Playoffs')!
-  assert.equal((await trade.POST(post('/api/replay/trade', { sid: SID, marketId: word.id, side: 'yes', amountUsd: 99 }))).status, 409)
-  const bought = await trade.POST(post('/api/replay/trade', { sid: SID, marketId: word.id, side: 'yes', amountUsd: 5 }))
-  assert.equal(bought.status, 200)
-  await until((s) => Object.values(s.positions).some((p) => p.marketId === word.id))
-  assert.equal(state!.words[word.id]!.status, 'waiting')
+  await replay.POST(post('/api/replay', { sid: SID, action: 'seek', value: 50_000 }))
+  await until((s) => s.games[GAME]!.score!.home === 17)
 
-  // "Next moment" lands just before the lock and lets it play out on screen.
-  await replay.POST(post('/api/replay', { sid: SID, action: 'next' }))
+  // "Next moment" lands just before the touchdown and lets it play out on screen.
   await replay.POST(post('/api/replay', { sid: SID, action: 'speed', value: 2 }))
   await replay.POST(post('/api/replay', { sid: SID, action: 'next' }))
-  await until((s) => s.words[word.id]!.status === 'locked')
-  const p = Object.values(state!.positions).find((x) => x.marketId === word.id)!
-  assert.equal(p.status, 'locked')
-  assert.match(p.lockSnippet!, /playoffs/)
+  await until((s) => s.games[GAME]!.score!.home === 23)
+  assert.ok(Object.values(state!.events).some((e) => e.kind === 'score' && e.score?.[1] === 23))
 
   await reader.cancel()
   ac.abort()
 })
 
 test('live-only routes are closed in replay mode', async () => {
-  const rpc = await import('../app/api/mentioned/rpc/route')
-  const session = await import('../app/api/mentioned/session/route')
-  assert.equal((await rpc.POST(post('/api/mentioned/rpc', { method: 'sendTransaction' }))).status, 404)
-  assert.equal((await session.POST(post('/api/mentioned/session', {}))).status, 404)
+  const order = await import('../app/api/jupiter/order/route')
+  assert.equal((await order.POST(post('/api/jupiter/order', {}))).status, 404)
 })

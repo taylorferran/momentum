@@ -11,7 +11,7 @@ import { loadFixture, ReplayStore } from './replay'
 // Pollers are chosen when the hub is made, so a change to which venues are on
 // (or a reload of this code with a new default) starts a fresh hub. Viewers on
 // the old one keep it until their page reconnects.
-const CONFIG = JSON.stringify([env.mode, env.leagues, env.showKalshi, env.showMentioned, env.showEspn, env.showNews])
+const CONFIG = JSON.stringify([env.mode, env.leagues, env.showKalshi, env.showEspn, env.showNews])
 const g = globalThis as unknown as { __gameday?: { live: LiveHub; replay: ReplayStore; config?: string } }
 if (g.__gameday?.config !== CONFIG) g.__gameday = { live: new LiveHub(), replay: new ReplayStore(), config: CONFIG }
 export const hub = g.__gameday
@@ -21,7 +21,6 @@ export interface Viewer {
   gameId: string | null
   wallet: string | null
   walletKind: Meta['walletKind']
-  session: string | null
   /** Watch the recorded game even though this process runs live data. */
   replay: boolean
 }
@@ -45,7 +44,7 @@ export interface Attached {
   release(): void
 }
 
-const OFF = new Set<Venue>([...(env.showMentioned ? [] : ['mentioned' as const]), ...(env.showKalshi ? [] : ['kalshi' as const])])
+const OFF = new Set<Venue>(env.showKalshi ? [] : ['kalshi'])
 export const SHOWN_VENUES: Venue[] = VENUES.filter((v) => !OFF.has(v))
 
 /** Connect a viewer to whichever source this process runs. */
@@ -69,7 +68,7 @@ export function attach(v: Viewer): Attached {
 
   const releases = [hub.live.watchSlate()]
   if (v.gameId) releases.push(hub.live.watchGame(v.gameId))
-  if (v.wallet) releases.push(hub.live.watchWallet(v.wallet, v.session))
+  if (v.wallet) releases.push(hub.live.watchWallet(v.wallet))
   return {
     version: () => hub.live.version,
     view: () => ({

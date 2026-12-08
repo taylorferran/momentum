@@ -18,10 +18,10 @@ import * as jup from '../adapters/jupiter'
 import * as kalshi from '../adapters/kalshi'
 import { fetchMid } from '../adapters/polymarket'
 
-export type ScoreSource = 'espn-board' | 'espn-plays' | 'jupiter' | 'drill'
+export type ScoreSource = 'espn-board' | 'espn-plays' | 'jupiter' | 'drill' | 'demo'
 
 export const SOURCE_LABEL: Record<ScoreSource, string> = {
-  'espn-board': 'ESPN scoreboard', 'espn-plays': 'ESPN play-by-play', jupiter: 'Jupiter (Polymarket) scores', drill: 'Drill',
+  'espn-board': 'ESPN scoreboard', 'espn-plays': 'ESPN play-by-play', jupiter: 'Jupiter (Polymarket) scores', drill: 'Drill', demo: 'Demo script',
 }
 
 export interface ScoreSeen {
@@ -85,6 +85,12 @@ export class GoalWatch {
     this.best.set(gameId, { home: s.home, away: s.away })
     for (const fn of this.scoreFns) fn(s)
     return s
+  }
+
+  /** Raise the known score without calling it a goal (the drill, after earlier drills moved the chain's). */
+  prime(gameId: string, home: number, away: number) {
+    const was = this.best.get(gameId)
+    this.best.set(gameId, { home: Math.max(home, was?.home ?? 0), away: Math.max(away, was?.away ?? 0) })
   }
 
   /** The score as best known, or null before the first read. */

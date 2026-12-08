@@ -11,10 +11,10 @@
 
 import { address, type Address, type Instruction } from '@solana/kit'
 import { walk } from '@/lib/sim/book'
-import { maxLeverage, swingFee, type PerpOrder, type Quote, type TriggerOn, type Window } from '@/lib/sim/exchange'
+import { maxLeverage, swingFee, TP_SLIPPAGE, type PerpOrder, type Quote, type TriggerOn, type Window } from '@/lib/sim/exchange'
 import type { FeedSet, Result } from '@/lib/sim/feed'
 import {
-  cancelConditionalIx, cancelOrdersIx, conditionalIx, createIsolatedIx, createTraderIx, delegateIx, depositIxs, faucetIxs, fundIsolatedIx, ISOLATED, MATCH_STEPS,
+  cancelConditionalIx, cancelOrdersIx, conditionalIx, createTraderIx, delegateIx, depositIxs, faucetIxs, ISOLATED, MATCH_STEPS,
   perpOrderIx, swingOrderAcctIx, swingRedeemIx, swingSettleIx, withdrawIx, type ChainGame, type PerpsSide, type TriggerArg,
 } from '@/lib/chain/game'
 import { ata, ix, PDAS, transferSolIx, UNITS } from '@/lib/chain/programs'
@@ -29,8 +29,7 @@ export type Action =
   | { kind: 'cancelOrder'; id: string }
   | { kind: 'cancelTrigger'; id: string }
   | { kind: 'tpsl'; result: Result; tp: number | null; sl: number | null }
-  | { kind: 'trigger'; result: Result; on: TriggerOn; do: { kind: 'open'; side: 'long' | 'short'; size: number } | { kind: 'close' }; slippage: number }
-  | { kind: 'lock'; result: Result; side: 'long' | 'short'; size: number; label: string }
+  | { kind: 'trigger'; result: Result; on: TriggerOn; do: { kind: 'open'; side: 'long' | 'short'; size: number } | { kind: 'close' }; slippage: number; premium?: number }
   | { kind: 'closeIso'; id: string }
   | { kind: 'swingBuy'; w: Window; q: Quote; side: 'up' | 'down'; dollars: number }
   | { kind: 'swingSell'; w: Window; q: Quote; side: 'up' | 'down'; shares: number }
@@ -137,7 +136,7 @@ function eventTrigger(on: TriggerOn, period: number): TriggerArg {
 export async function runChain(e: ChainEnv, a: Action): Promise<Done> {
   const { cg } = e
   const holder = cg.holder
-  if (!holder) throw new Error('Connect Solflare to trade.')
+  if (!holder) throw new Error('Connect a wallet to trade.')
   const me = e.wallet.address
   const cross = holder.cross.addr
   const crossAcct = holder.cross.acct
@@ -169,7 +168,8 @@ export async function runChain(e: ChainEnv, a: Action): Promise<Done> {
           ? await takeIxs(cg, s, signer, cross, { side: o.side, contracts: o.size, price, reduceOnly: o.reduceOnly })
           : [await perpOrderIx(s, signer, cross, { side: o.side, contracts: o.size, price, kind, reduceOnly: o.reduceOnly })]
         const close = { buy: !buy, contracts: 0, slippage: 0, reduceOnly: true }
-        if (o.tp) out.push(await conditionalIx(s, signer, cross, { TakeProfit: { price_ppm: Math.round(o.tp * 1e6) } }, close))
+        // Take profit with the app's slippage, not the program's 0.25%, which can't reach the house's bid (TP_SLIPPAGE).
+        if (o.tp) out.push(await conditionalIx(s, signer, cross, { TakeProfit: { price_ppm: Math.round(o.tp * 1e6) } }, { ...close, slippage: TP_SLIPPAGE }))
         if (o.sl) out.push(await conditionalIx(s, signer, cross, { StopLoss: { price_ppm: Math.round(o.sl * 1e6) } }, close))
         return out
       }, { result: o.result, what: o.what ?? `${buy ? 'Long' : 'Short'}`, size: buy ? o.size : -o.size, price, product: 'perps' },
@@ -216,7 +216,7 @@ export async function runChain(e: ChainEnv, a: Action): Promise<Done> {
       const close = { buy: p.lots < 0n, contracts: 0, slippage: 0, reduceOnly: true }
       return { ...(await perps(async (signer) => [
         ...(await Promise.all(old.map((c) => cancelConditionalIx(s, signer, cross, c.id)))),
-        ...(a.tp ? [await conditionalIx(s, signer, cross, { TakeProfit: { price_ppm: Math.round(a.tp * 1e6) } }, close)] : []),
+        ...(a.tp ? [await conditionalIx(s, signer, cross, { TakeProfit: { price_ppm: Math.round(a.tp * 1e6) } }, { ...close, slippage: TP_SLIPPAGE })] : []),
         ...(a.sl ? [await conditionalIx(s, signer, cross, { StopLoss: { price_ppm: Math.round(a.sl * 1e6) } }, close)] : []),
       ], undefined)), message: 'TP / SL set' }
     }
@@ -228,28 +228,9 @@ export async function runChain(e: ChainEnv, a: Action): Promise<Done> {
         ? { buy: (p?.lots ?? 0n) < 0n, contracts: 0, slippage: a.slippage, reduceOnly: true }
         : { buy: a.do.side === 'long', contracts: a.do.size, slippage: a.slippage, reduceOnly: false }
       if (a.do.kind === 'close' && !p) throw new Error('No position to close.')
-      return { ...(await perps(async (signer) => [await conditionalIx(s, signer, cross, t, args)], undefined)), message: 'Trigger set' }
-    }
-    case 'lock': {
-      account()
-      const s = sideOf(cg, a.result)
-      const buy = a.side === 'long'
-      const b = chainBook(cg, a.result, null)
-      const w = walk(buy ? b.asks : b.bids, a.size)
-      if (w.filled < 0.01) throw new Error('Nothing to fill.')
-      const worstCase = buy ? w.filled * w.avg : w.filled * (1 - w.avg)
-      // Collateral covers the worst case at full time, plus a percent for funding and fees.
-      const collateral = Math.ceil((worstCase + w.notional * 0.01) * 100) / 100
-      if (collateral > e.free + 1e-9) throw new Error(SHORT(e.free))
-      const free = holder.isolated.find((i) => !i.acct || (i.acct.positions.every((p) => p.lots === 0n) && i.acct.collateral === 0n))
-      if (!free) throw new Error(`All ${ISOLATED} isolated accounts are in use. Close one first.`)
-      const ixs: Instruction[] = []
-      if (!free.acct) ixs.push(await createIsolatedIx(signer.address, payer, cross, free.addr, free.sub))
-      ixs.push(await fundIsolatedIx(signer.address, cross, free.addr, collateral))
-      ixs.push(...(await takeIxs(cg, s, signer.address, free.addr, { side: buy ? 'buy' : 'sell', contracts: w.filled, price: buy ? Math.min(0.999, w.worst + 0.01) : Math.max(0.001, w.worst - 0.01) })))
-      ixs.push(await ix('perps', 'mark_covered', { market: s.addrs.market, trader: free.addr }))
-      const signature = await sendIt(ixs, BIG)
-      return { message: 'Locked, covered', signature, via, fill: { result: a.result, what: a.label, size: buy ? w.filled : -w.filled, price: w.avg, product: 'perps' } }
+      // The program refuses too (HaltedArm): a halt means a score may already be in.
+      if (s.feed && s.feed.status !== 0) throw new Error('Triggers can’t be armed while the market is halted: a score may already be in.')
+      return { ...(await perps(async (signer) => [await conditionalIx(s, signer, cross, t, args)], undefined)), message: 'Trigger armed for 15 minutes' }
     }
     case 'closeIso': {
       const sub = Number(a.id.split(':')[1])
@@ -266,7 +247,7 @@ export async function runChain(e: ChainEnv, a: Action): Promise<Done> {
         ...(await takeIxs(cg, s, who.address, iso.addr, { side: buy ? 'buy' : 'sell', contracts: size, price, reduceOnly: true })),
         await ix('perps', 'sweep_isolated', { caller: who.address, cross, isolated: iso.addr }),
       ], who, BIG, r)
-      return { message: 'Closed', signature, via: who === signer ? via : 'wallet', fill: { result: s.addrs.result, what: 'Close Lock profit', size: buy ? size : -size, price, product: 'perps' } }
+      return { message: 'Closed', signature, via: who === signer ? via : 'wallet', fill: { result: s.addrs.result, what: 'Close isolated', size: buy ? size : -size, price, product: 'perps' } }
     }
     case 'swingBuy': {
       account()
@@ -356,7 +337,7 @@ export async function faucet(wallet: Signer): Promise<{ signature: string; dolla
 }
 
 /**
- * One-tap on chain: hand the trading account (and any Lock profit accounts) to the session
+ * One-tap on chain: hand the trading account (and any isolated accounts) to the session
  * key, opening the account first if need be, in one Solflare approval. With Kora up the key
  * needs no SOL; without it, it gets a little for its own fees.
  */

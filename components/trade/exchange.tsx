@@ -15,11 +15,15 @@ import * as S from '@/lib/client/session'
 import { onChainChange, rpc, refreshBalances, sessionSigner, walletSigner } from '@/lib/client/chain'
 import { feeds, results as resultsOf, sigma as sigmaOf, twapAt, type FeedSet, type Result } from '@/lib/sim/feed'
 import {
-  addTrigger, cancelOrder, cancelTrigger, closeIsolated, closePerp, emptyAccount, faucet as faucetOf, health, openIsolated, perpsBook, placePerp,
+  addTrigger, cancelOrder, cancelTrigger, closeIsolated, closePerp, emptyAccount, faucet as faucetOf, feedOf, health, perpsBook, placePerp,
   setTpSl, step, swingBuy, swingQuote, swingSell, type Account, type Ctx, type Quote, type Via, type Window,
 } from '@/lib/sim/exchange'
 import type { Book } from '@/lib/sim/book'
+import { clockDrift, driftOf, scoreAt } from '@/lib/sim/drift'
 import { readGame, type ChainGame } from '@/lib/chain/game'
+import { onSigned } from '@/lib/chain/send'
+import { splineRates } from '@/lib/chain/accounts'
+import { ARM_S, triggerRates, type Rates } from '@/lib/sim/premium'
 import { chainAccount, chainBook, chainFeeds, chainQuote, emptyLedger, type Ledger } from '@/lib/chain/view'
 import { signMessage } from '@/lib/client/wallet'
 import { useGame } from '../screens/data'
@@ -45,6 +49,8 @@ export interface Exchange {
   canSession: boolean | null
   startSession(l: S.Limits): Promise<string | null>
   endSession(): Promise<void>
+  /** What arming an event trigger costs on a result's market (micro-dollars per contract per minute), null if nobody arms them. */
+  rates(r: Result): Rates | null
   /** The Perps book for a result: on chain the resting orders and the house spline. */
   book(r: Result, size?: number): Book
   /** A Swing window's prices: on chain its book. */
@@ -60,7 +66,8 @@ export interface Exchange {
   /** Ask to connect Solflare. */
   needWallet: boolean
   setNeedWallet(on: boolean): void
-  toast: { id: string; text: string; tone: 'up' | 'down' | 'info'; href?: string } | null
+  /** `sending`: a transaction is out and its result will replace this one. */
+  toast: { id: string; text: string; tone: 'up' | 'down' | 'info'; href?: string; sending?: boolean } | null
 }
 
 const Ctx_ = createContext<Exchange | null>(null)
@@ -84,7 +91,7 @@ function read<T extends { v: 1 }>(k: string): T | null {
   } catch { return null }
 }
 
-const cancelled = (m: string) => (/reject|cancel|denied/i.test(m) ? 'Cancelled in Solflare.' : m)
+const cancelled = (m: string) => (/reject|cancel|denied/i.test(m) ? 'Cancelled in your wallet.' : m)
 
 function simAct(a: Account, fs: FeedSet, ctx: Ctx, x: Action, via: Via): Out {
   switch (x.kind) {
@@ -93,8 +100,7 @@ function simAct(a: Account, fs: FeedSet, ctx: Ctx, x: Action, via: Via): Out {
     case 'cancelOrder': return { a: cancelOrder(a, x.id), ok: true, message: 'Cancelled' }
     case 'cancelTrigger': return { a: cancelTrigger(a, x.id), ok: true, message: 'Trigger cancelled' }
     case 'tpsl': return { a: setTpSl(a, x.result, x.tp, x.sl), ok: true, message: 'TP / SL set' }
-    case 'trigger': return addTrigger(a, fs, { result: x.result, on: x.on, do: x.do, slippage: x.slippage, via })
-    case 'lock': return openIsolated(a, fs, x.result, x.side, x.size, x.label, via)
+    case 'trigger': return addTrigger(a, fs, { result: x.result, on: x.on, do: x.do, slippage: x.slippage, via, premium: x.premium ?? 0 })
     case 'closeIso': return closeIsolated(a, fs, x.id, via)
     case 'swingBuy': return swingBuy(a, ctx, x.w, x.q, x.side, x.dollars, via)
     case 'swingSell': return swingSell(a, ctx, x.w, x.q, x.side, x.shares, via)
@@ -137,7 +143,10 @@ export function ExchangeProvider({ children }: { children: ReactNode }) {
 
   // Chain: read the game's accounts every few seconds, and at once after a trade.
   // The share's Feed too, and only its Swing windows: Swing trades the share, Perps the results.
-  const results = useMemo((): Result[] => [...resultsOf(d.game), 'share'], [d.game])
+  // Keyed on the list, not the game: the game object changes with every clock tick, and a new
+  // list would restart the read loop and blank the chain state each time.
+  const resKey = resultsOf(d.game).join(',')
+  const results = useMemo((): Result[] => [...(resKey.split(',') as Result[]), 'share'], [resKey])
   // One read at a time: a slow devnet must not have every read overtaken by the next and thrown away.
   const reading = useRef<{ key: string; p: Promise<void> } | null>(null)
   const readKey = `${d.game.id}|${wallet ?? ''}`
@@ -171,13 +180,33 @@ export function ExchangeProvider({ children }: { children: ReactNode }) {
   }, [chain, refresh])
 
   const now = replay ? d.now : Math.max(d.now, Date.now() / 1000)
-  const venues = useMemo(() => d.state.meta.venues.filter((v) => v !== 'mentioned'), [d.state.meta.venues])
-  const simFs = useMemo(() => feeds(d.game, d.markets, d.series, d.events, venues, Math.floor(now), replay),
+  const venues = d.state.meta.venues
+  // No freshness rule here: a browser's clock can be off by more than its 20 s. Live, the
+  // devnet Feed (laid over this one) is the oracle's, which the program held to the rule.
+  const simFs = useMemo(() => feeds(d.game, d.markets, d.series, d.events, venues, Math.floor(now), replay, false),
     // tick re-reads the clock once a second in live mode
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [d.game, d.markets, d.series, d.events, venues, Math.floor(now), replay, tick])
   const fs = useMemo(() => (chain ? chainFeeds(simFs, cg) : simFs), [chain, simFs, cg])
-  const ctx = useMemo<Ctx>(() => ({ fs, twap: (r, t) => twapAt(d.game, d.markets, d.series, venues, r, t, fs.now, replay) }), [fs, d.game, d.markets, d.series, venues, replay])
+  // The clock's drift for a window is worked out once, as the bot does when it records the price to beat.
+  const drifts = useRef(new Map<string, number>())
+  const ctx = useMemo<Ctx>(() => {
+    const twap = (r: Result, t: number) => twapAt(d.game, d.markets, d.series, venues, r, t, fs.now, replay)
+    const drift = (r: Result, t: number) => {
+      const k = `${d.game.id}:${r}:${t}`
+      let v = drifts.current.get(k)
+      if (v === undefined) {
+        // The game as it stood at t: the scoreboard is now, so the clock is wound back and the score taken from the plays.
+        const p = (x: Result) => twap(x, t) ?? undefined
+        const past = { backS: Math.max(0, fs.now - t), score: scoreAt(d.game, fs.plays, t) }
+        v = driftOf(clockDrift(d.game, { home: p('home'), away: p('away'), draw: p('draw') }, fs.windowS, fs.now * 1000, past), r)
+        if (drifts.current.size > 500) drifts.current.clear()
+        drifts.current.set(k, v)
+      }
+      return v
+    }
+    return { fs, twap, drift }
+  }, [fs, d.game, d.markets, d.series, venues, replay])
   const sigmas = useMemo(() => new Map([...fs.feeds, fs.share].map((f) => [f.result, sigmaOf(f.line, replay ? 60 : 900)])), [fs, replay])
   const sigma = useCallback((r: Result) => sigmas.get(r) ?? 0.002, [sigmas])
   const acct = useMemo(() => (chain ? chainAccount(cg, fs, ledger) : simAcct), [chain, cg, fs, ledger, simAcct])
@@ -200,6 +229,45 @@ export function ExchangeProvider({ children }: { children: ReactNode }) {
   }, [chain, simAcct, storeKey])
   const saveLedger = (l: Ledger) => { setLedger(l); try { localStorage.setItem(ledgerKey, JSON.stringify(l)) } catch { /* full or private */ } }
 
+  // What happened to each event trigger, told from two reads of the account: gone with the
+  // position moved is a fill; gone after its 15 minutes, lapsed; still armed but waiting on a
+  // later play than before, missed (nothing to fill against at the score; it waits for the next).
+  const prevCg = useRef<ChainGame | null>(null)
+  useEffect(() => {
+    const before = prevCg.current
+    prevCg.current = cg
+    const was = before?.holder?.cross.acct, is = cg?.holder?.cross.acct
+    if (!chain || !was || !is || before?.holder?.wallet !== cg?.holder?.wallet) return
+    const t = Math.floor(Date.now() / 1000)
+    const name = (m: string) => cg!.sides.find((x) => x.addrs.market === m)?.addrs.result
+    const lots = (acc: typeof is, m: string) => acc.positions.find((x) => x.market === m)?.lots ?? 0n
+    const out: { text: string; tone: 'up' | 'down' | 'info' }[] = []
+    for (const c of was.conditionals) {
+      if (!c.active || c.trigger < 3) continue
+      const r = name(c.market)
+      const label = r ? (feedOf(fs, r)?.short ?? r) : 'a market'
+      const now_ = is.conditionals.find((x) => x.id === c.id && x.active)
+      if (now_) {
+        if (now_.play_seq_at > c.play_seq_at) out.push({ text: `Trigger on ${label} missed at the score: nothing to fill against. It stays armed for the next play.`, tone: 'down' })
+        continue
+      }
+      const moved = Number(lots(is, c.market) - lots(was, c.market)) / 100
+      if (moved !== 0) out.push({ text: `Trigger filled: ${moved > 0 ? 'bought' : 'sold'} ${Math.abs(moved).toLocaleString()} ${label}`, tone: 'up' })
+      else if (t >= c.trigger_price_ppm + ARM_S) out.push({ text: `Trigger on ${label} lapsed: no score in its 15 minutes`, tone: 'info' })
+      else out.push({ text: `Trigger on ${label} cancelled`, tone: 'info' })
+    }
+    if (!out.length) return
+    setLedger((l) => {
+      let n = l.n
+      const notes = [...out.map((o) => ({ id: `trig${++n}`, t, ...o })), ...l.notes].slice(0, 50)
+      const next = { ...l, n, notes }
+      try { localStorage.setItem(ledgerKey, JSON.stringify(next)) } catch { /* full or private */ }
+      return next
+    })
+    // fs is read for labels only; the comparison is between reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cg, chain, ledgerKey])
+
   // The newest note shows as a toast.
   const lastNote = acct.notes[0]
   const seen = useRef<string | null>(null)
@@ -212,12 +280,16 @@ export function ExchangeProvider({ children }: { children: ReactNode }) {
   }, [lastNote])
   useEffect(() => {
     if (!toast) return
-    const t = setTimeout(() => setToast(null), 5500)
+    // A sending toast waits for its result (or a failure clears it), but never sticks for good.
+    const t = setTimeout(() => setToast(null), toast.sending ? 60_000 : 5500)
     return () => clearTimeout(t)
   }, [toast])
+  // Every transaction this page signs says so the moment it goes out, whatever sent it.
+  useEffect(() => onSigned(() => setToast({ id: `send${Date.now()}`, text: 'Sending transaction…', tone: 'info', sending: true })), [])
+  const dropSending = () => setToast((t) => (t?.sending ? null : t))
 
   const act = useCallback<Exchange['act']>(async (text, risk, x) => {
-    if (!live.wallet) { setNeedWallet(true); return { ok: false, message: 'Connect Solflare to trade.' } }
+    if (!live.wallet) { setNeedWallet(true); return { ok: false, message: 'Connect a wallet to trade.' } }
     if (chain) {
       if (!cg) return { ok: false, message: chainErr ? `Can't read devnet: ${chainErr}` : 'Still loading the market. Try again in a moment.' }
       try {
@@ -237,11 +309,12 @@ export function ExchangeProvider({ children }: { children: ReactNode }) {
         }
         if (r.fill) l.fills = [{ id: r.signature, t: Math.floor(Date.now() / 1000), product: r.fill.product, result: r.fill.result, what: r.fill.what, size: r.fill.size, price: r.fill.price, fee: 0, pnl: null, via: r.via }, ...l.fills].slice(0, 100)
         saveLedger(l)
-        setToast({ id: r.signature, text: `${r.message}${r.via === 'session' ? ' · one-tap' : ' · signed in Solflare'}`, tone: 'info', href: `https://explorer.solana.com/tx/${r.signature}?cluster=devnet` })
+        setToast({ id: r.signature, text: `${r.message}${r.via === 'session' ? ' · one-tap' : ' · signed in your wallet'}`, tone: 'info', href: `https://explorer.solana.com/tx/${r.signature}?cluster=devnet` })
         void refresh()
         refreshBalances()
         return { ok: true, message: r.message }
       } catch (e) {
+        dropSending()
         return { ok: false, message: cancelled((e as Error).message) }
       }
     }
@@ -262,26 +335,37 @@ export function ExchangeProvider({ children }: { children: ReactNode }) {
     if (r.ok) {
       acctRef.current = r.a
       setSimAcct(r.a)
-      setToast({ id: `run${Date.now()}`, text: `${r.message}${via === 'session' ? ' · one-tap' : ' · signed in Solflare'}`, tone: 'info' })
+      setToast({ id: `run${Date.now()}`, text: `${r.message}${via === 'session' ? ' · one-tap' : ' · signed in your wallet'}`, tone: 'info' })
     }
     return { ok: r.ok, message: r.message }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live.wallet, session, d.game.id, chain, cg, chainErr, acct, fs, ctx, ledger, refresh])
 
   const withWallet = async (f: () => Promise<string>, done: string): Promise<string | null> => {
-    if (!live.wallet) { setNeedWallet(true); return 'Connect Solflare first.' }
+    if (!live.wallet) { setNeedWallet(true); return 'Connect a wallet first.' }
     try {
       const sig = await f()
       setToast({ id: sig, text: done, tone: 'info', href: `https://explorer.solana.com/tx/${sig}?cluster=devnet` })
       void refresh()
       refreshBalances()
       return null
-    } catch (e) { return cancelled((e as Error).message) }
+    } catch (e) { dropSending(); return cancelled((e as Error).message) }
   }
 
   const value: Exchange = {
     fs, ctx, acct, replay, chain, cg, wallet, session, canSession, pick, setPick, needWallet, setNeedWallet, toast, act, sigma,
     book: (r, size = 0) => (chain ? chainBook(cg, r, null) : perpsBook(fs, r, acct, size)),
+    rates: (r) => {
+      if (chain) {
+        const sp = cg?.sides.find((x) => x.addrs.result === r)?.splines?.splines.find((x) => x.active === 1 && splineRates(x))
+        return sp ? splineRates(sp) : null
+      }
+      const p = (x: Result) => feedOf(fs, x)?.price ?? null
+      const home = p('home'), away = p('away'), draw = p('draw')
+      if (home === null || away === null) return null
+      const sum = home + away + (draw ?? 0)
+      return triggerRates(d.game, { home: home / sum, away: away / sum, draw: (draw ?? 0) / sum }, r)
+    },
     quote: (w) => {
       if (!chain) return swingQuote(ctx, w, sigma(w.result), acct)
       const q = chainQuote(cg, ctx, w, sigma(w.result))
@@ -298,14 +382,15 @@ export function ExchangeProvider({ children }: { children: ReactNode }) {
       })
     },
     startSession: async (l) => {
-      if (!live.wallet) { setNeedWallet(true); return 'Connect Solflare first.' }
+      if (!live.wallet) { setNeedWallet(true); return 'Connect a wallet first.' }
       const c = live.wallet
       try {
         const s = await S.start(c, l, chain ? (key) => grantSession(walletSigner(c), key) : undefined)
         setSession(s)
+        setToast((t) => (t?.sending ? { id: `granted${Date.now()}`, text: 'One-tap is on', tone: 'info' } : t))
         void refresh()
         return null
-      } catch (e) { return cancelled((e as Error).message) }
+      } catch (e) { dropSending(); return cancelled((e as Error).message) }
     },
     endSession: async () => { if (wallet) await S.end(wallet); setSession(null) },
   }

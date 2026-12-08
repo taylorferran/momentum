@@ -43,12 +43,6 @@ export function shortWallet(w: string): string {
   return w.length > 10 ? `${w.slice(0, 4)}…${w.slice(-4)}` : w
 }
 
-/** "celtics" -> "Celtics"; a word with any capital is left as authored. Display only. */
-export function displayWord(word: string): string {
-  if (word !== word.toLowerCase()) return word
-  return word.replace(/^(["'“‘(]*)(\p{Ll})/u, (_m, lead: string, first: string) => lead + first.toUpperCase())
-}
-
 export function msToClock(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000))
   const h = Math.floor(s / 3600)

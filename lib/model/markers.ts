@@ -5,7 +5,7 @@ import { around, type Point } from './series'
 
 export interface Marker { event: FeedEvent; from: number; to: number }
 
-const KINDS = new Set<FeedEvent['kind']>(['score', 'play', 'word', 'injury', 'news'])
+const KINDS = new Set<FeedEvent['kind']>(['score', 'play', 'injury', 'news'])
 const GAP_MS = 150_000
 
 /**

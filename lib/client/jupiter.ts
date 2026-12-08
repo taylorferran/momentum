@@ -3,9 +3,8 @@
 // A Polymarket order through Jupiter: our server asks Jupiter to build it, the
 // wallet signs it here, Jupiter sends it, then its keepers fill it.
 
-import { decodeBase64 } from '../amm/sdk'
+import { getBase64Decoder, getBase64Encoder } from '@solana/kit'
 import { call } from './api'
-import { toBase64 } from './trade'
 import { signTransaction, type Connected } from './wallet'
 
 export const JUP_MIN_USD = 5
@@ -37,10 +36,10 @@ export type Fill = 'waiting' | 'filled' | 'failed' | 'unknown'
  * comes after, from its keepers, and is followed separately.
  */
 export async function place(c: Connected, b: BuiltOrder, onSigned?: () => void): Promise<{ signature: string | null; orderPubkey: string | null }> {
-  const signed = await signTransaction(c, decodeBase64(b.transaction))
+  const signed = await signTransaction(c, getBase64Encoder().encode(b.transaction) as Uint8Array)
   onSigned?.()
   const r = await call<{ ok: boolean; signature: string | null; error: string | null }>('/api/jupiter/execute', {
-    method: 'POST', body: { wallet: c.account.address, signedTransaction: toBase64(signed), context: b.context },
+    method: 'POST', body: { wallet: c.account.address, signedTransaction: getBase64Decoder().decode(signed), context: b.context },
   })
   if (!r.ok) throw new Error(r.error ? friendlyJup(r.error) : 'Jupiter couldn’t send this order. Nothing was taken from your wallet.')
   return { signature: r.signature, orderPubkey: b.orderPubkey }

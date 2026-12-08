@@ -8,7 +8,7 @@ import {
   setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash, getBase58Decoder,
   type Address, type Blockhash, type Instruction, type Transaction,
 } from '@solana/kit'
-import { CODERS, PROGRAMS, type ProgramName } from './programs'
+import { CODERS, PROGRAMS, RELAYER, type ProgramName } from './programs'
 
 export const DEVNET_RPC = 'https://api.devnet.solana.com'
 /** A second free devnet endpoint (OnFinality's public one), with its own per-IP allowance and browser CORS. */
@@ -171,6 +171,13 @@ export function explain(err: unknown, logs: string[] | null | undefined): string
   return `Simulation failed: ${JSON.stringify(err)}`
 }
 
+const signedListeners = new Set<() => void>()
+/** Told each time a transaction is signed and about to go out (the app's "Sending transaction" toast). */
+export function onSigned(f: () => void): () => void {
+  signedListeners.add(f)
+  return () => { signedListeners.delete(f) }
+}
+
 export interface SendOpts {
   /** Extra keypairs that sign after the payer (fresh accounts). */
   extra?: CryptoKeyPair[]
@@ -198,6 +205,8 @@ export interface Relay {
 }
 
 export async function send(rpc: Rpc, ixs: Instruction[], payer: Signer, o: SendOpts = {}): Promise<string> {
+  // An order that takes liquidity needs the relay's signature, so it can't go any other way.
+  if (!o.relay && ixs.some((i) => i.accounts?.some((a) => a.address === RELAYER))) throw new RelayNeeded()
   const bh = { value: await rpc.blockhash() }
   const message = pipe(
     createTransactionMessage({ version: 0 }),
@@ -216,6 +225,7 @@ export async function send(rpc: Rpc, ixs: Instruction[], payer: Signer, o: SendO
   let signed = await payer.sign(unsigned)
   for (const s of o.also ?? []) signed = await s.sign(signed)
   if (o.extra?.length) signed = await signWith(signed, o.extra)
+  for (const f of signedListeners) f()
   const tx = getTransactionDecoder().decode(signed) as Transaction
   let signature: string
   if (o.relay) {
@@ -227,6 +237,11 @@ export async function send(rpc: Rpc, ixs: Instruction[], payer: Signer, o: SendO
   }
   if (!o.noWait) await confirm(rpc, signature)
   return signature
+}
+
+/** A taker order without the relay: Kora is down or unreachable. */
+export class RelayNeeded extends Error {
+  constructor() { super('The trading relay is offline, so orders can’t be placed right now. Try again in a minute.') }
 }
 
 export async function confirm(rpc: Rpc, signature: string, ms = 40_000): Promise<void> {

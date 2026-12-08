@@ -6,7 +6,6 @@ import { applyPatch } from '../model/diff'
 import type { Patch, ViewState } from '../model/types'
 import * as W from './wallet'
 import { call } from './api'
-import { toBase64 } from './trade'
 
 type Link = 'connecting' | 'open' | 'lost'
 
@@ -15,11 +14,8 @@ export interface LiveValue {
   link: Link
   sid: string | null
   wallet: W.Connected | null
-  /** The wallet has signed in to Mentioned and can trade. */
-  signedIn: boolean
   connect(w: Parameters<typeof W.connect>[0]): Promise<void>
   disconnect(): Promise<void>
-  signIn(): Promise<void>
   /** A wallet being looked at without connecting it (read only). */
   viewing: string | null
   view(address: string | null): void
@@ -76,7 +72,6 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<ViewState | null>(null)
   const [link, setLink] = useState<Link>('connecting')
   const [wallet, setWallet] = useState<W.Connected | null>(null)
-  const [sessionWallet, setSessionWallet] = useState<string | null>(null)
 
   const [viewing, setViewing] = useState<string | null>(null)
   const [replaying, setReplay] = useState(false)
@@ -124,8 +119,6 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const address = wallet?.account.address ?? null
-  const signedIn = !!address && address === sessionWallet
-  const live = state?.meta.mode === 'live'
 
   // Restore the last wallet without a prompt.
   useEffect(() => {
@@ -151,11 +144,6 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       else if (account.address !== wallet.account.address) setWallet({ wallet: wallet.wallet, account })
     })
   }, [wallet])
-
-  useEffect(() => {
-    if (!live) return
-    call<{ wallet: string | null }>('/api/mentioned/session').then((r) => setSessionWallet(r.wallet)).catch(() => undefined)
-  }, [live, address])
 
   // One stream per page. Closed while the tab is hidden, so nothing is polled for nobody.
   useEffect(() => {
@@ -209,7 +197,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisibility)
       close()
     }
-  }, [sid, gameId, address, viewing, sessionWallet, replaying])
+  }, [sid, gameId, address, viewing, replaying])
 
   const connect = useCallback(async (w: Parameters<typeof W.connect>[0]) => {
     const c = await W.connect(w)
@@ -221,19 +209,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const disconnect = useCallback(async () => {
     const c = wallet
     setWallet(null)
-    setSessionWallet(null)
     store.set(null)
-    await Promise.allSettled([c ? W.disconnect(c) : null, call('/api/mentioned/session', { method: 'DELETE' })])
-  }, [wallet])
-
-  const signIn = useCallback(async () => {
-    if (!wallet) throw new Error('Connect a wallet first')
-    const message = `Sign in to Mentioned\nTimestamp: ${Math.floor(Date.now() / 1000)}`
-    const signature = toBase64(await W.signMessage(wallet, message))
-    const r = await call<{ wallet: string }>('/api/mentioned/session', {
-      method: 'POST', body: { wallet: wallet.account.address, signature, message },
-    })
-    setSessionWallet(r.wallet)
+    if (c) await W.disconnect(c).catch(() => undefined)
   }, [wallet])
 
   const replay = useCallback(async (action: string, value?: number) => {
@@ -241,8 +218,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   }, [sid])
 
   const value = useMemo<LiveValue>(
-    () => ({ state, link, sid, wallet, signedIn, connect, disconnect, signIn, replay, viewing, view, replaying, setReplaying, alerts, setAlerts }),
-    [state, link, sid, wallet, signedIn, connect, disconnect, signIn, replay, viewing, view, replaying, setReplaying, alerts, setAlerts],
+    () => ({ state, link, sid, wallet, connect, disconnect, replay, viewing, view, replaying, setReplaying, alerts, setAlerts }),
+    [state, link, sid, wallet, connect, disconnect, replay, viewing, view, replaying, setReplaying, alerts, setAlerts],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

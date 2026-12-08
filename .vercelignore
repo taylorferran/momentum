@@ -1,0 +1,17 @@
+# What `vercel deploy` never uploads. Vercel's own defaults don't cover .env, so
+# this mirrors .gitignore: no secrets, keys, caches or build output leave the machine.
+node_modules
+.next
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+recordings
+.cache
+CLAUDE.local.md
+.claude
+contracts/target
+*-keypair.json
+id.json
+*.pem
+.vercel

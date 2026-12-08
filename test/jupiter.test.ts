@@ -74,7 +74,7 @@ test('orders are refused from other sites, blocked countries, and for anything m
   assert.equal((await order.POST(req('/api/jupiter/order', 'POST', ok, { ...ORIGIN, 'cf-ipcountry': 'KR' }))).status, 451)
   for (const bad of [
     { ...ok, amountUsd: 4.99 },
-    { ...ok, marketId: 'mentioned:123:0' },
+    { ...ok, marketId: 'kalshi:KXNFLGAME-1' },
     { ...ok, wallet: 'nope' },
     { wallet: WALLET, positionId: 'world:abc' },
   ]) assert.equal((await order.POST(req('/api/jupiter/order', 'POST', bad))).status, 400, JSON.stringify(bad))

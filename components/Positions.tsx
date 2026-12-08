@@ -8,7 +8,6 @@ import { exposure } from '@/lib/model/exposure'
 import { cents, count, pct, usd } from '@/lib/model/format'
 import { useLive } from '@/lib/client/live'
 import { Pnl, Side, Tick, VenueIcon, VenueTag } from './ui'
-import { PRODUCT_LABEL } from './Discover'
 import { JupSellSheet } from './JupTrade'
 
 export function Positions({ positions }: { positions: UnifiedPosition[] }) {
@@ -31,7 +30,7 @@ export function Positions({ positions }: { positions: UnifiedPosition[] }) {
 function VenueGroup({ venue, positions }: { venue: Venue; positions: UnifiedPosition[] }) {
   const { state } = useLive()
   // A source that is down or off is said out loud: an empty list would read as "no positions".
-  const sourceIds = venue === 'mentioned' ? ['pos-mentioned', 'pos-mentioned-other'] : venue === 'world' ? ['pos-world'] : venue === 'kalshi' ? [] : ['pos-jupiter']
+  const sourceIds = venue === 'world' ? ['pos-world'] : venue === 'kalshi' ? [] : ['pos-jupiter']
   const missing = state?.meta.sources.find((s) => sourceIds.includes(s.id) && (s.state === 'error' || s.state === 'off'))
   if (!positions.length && !missing) return null
   const e = exposure(positions)
@@ -61,7 +60,7 @@ export function MissingSources() {
   return <p className="text-xs text-muted">{list.map((s) => s.label).join(' and ')} can’t be read right now, so this may be missing some.</p>
 }
 
-const STATUS: Partial<Record<UnifiedPosition['status'], string>> = { locked: 'Locked', claimable: 'Won', settled: 'Settled' }
+const STATUS: Partial<Record<UnifiedPosition['status'], string>> = { claimable: 'Won', settled: 'Settled' }
 
 export function PositionRow({ p, bare }: { p: UnifiedPosition; bare?: boolean }) {
   const { state, wallet } = useLive()
@@ -80,15 +79,12 @@ export function PositionRow({ p, bare }: { p: UnifiedPosition; bare?: boolean })
           <span className="truncate text-[15px] font-medium md:text-[17px]">{p.marketTitle}</span>
           {tag && (
             <span className={clsx('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase',
-              p.status === 'claimable' || p.status === 'locked' ? 'bg-accent/10 text-accent' : 'bg-tint/[0.06] text-muted')}>{tag}</span>
+              p.status === 'claimable' ? 'bg-accent/10 text-accent' : 'bg-tint/[0.06] text-muted')}>{tag}</span>
           )}
         </p>
         <p className="mt-0.5 text-xs text-muted tabular-nums">
-          {p.product === 'most' || p.product === 'free-most'
-            ? `${count(p.contracts)} ${p.tokens ? 'tokens' : p.contracts === 1 ? 'pick' : 'picks'}`
-            : <><Side side={p.side} />{` ${count(p.contracts)}${p.avgPriceUsd === null ? '' : ` at ${cents(p.avgPriceUsd)}`}`}</>}
+          <Side side={p.side} />{` ${count(p.contracts)}${p.avgPriceUsd === null ? '' : ` at ${cents(p.avgPriceUsd)}`}`}
           {p.markPriceUsd !== null && <>, {p.priceBasis === 'last-trade' ? 'last trade' : 'now'} <Tick k={p.markPriceUsd} className="px-0.5 font-medium text-second">{cents(p.markPriceUsd)}</Tick></>}
-          {p.product && p.product !== 'yesno' && `, ${PRODUCT_LABEL[p.product]}`}
         </p>
         {((!bare && p.subtitle) || p.note) && <p className="mt-0.5 truncate text-xs text-muted">{[bare ? null : p.subtitle, p.note].filter(Boolean).join('. ')}</p>}
       </div>
@@ -96,7 +92,7 @@ export function PositionRow({ p, bare }: { p: UnifiedPosition; bare?: boolean })
         <Tick k={p.valueUsd === null ? null : Math.round(p.valueUsd * 100)} className="px-1 text-lg font-medium tabular-nums">{usd(p.valueUsd)}</Tick>
         <p className="mt-0.5 px-1 text-xs">
           {p.pnlUsd === null
-            ? <span className="text-muted">{p.tokens ? 'Free play' : p.costUsd === null ? 'Cost unknown' : 'No price yet'}</span>
+            ? <span className="text-muted">{p.costUsd === null ? 'Cost unknown' : 'No price yet'}</span>
             : <><Pnl value={p.pnlUsd} className="font-medium" /> <span className="text-muted tabular-nums">{pct(ret)}</span></>}
         </p>
       </div>

@@ -5,9 +5,8 @@ import clsx from 'clsx'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Wallet } from '@wallet-standard/base'
-import { ADDRESS_RE, useLive } from '@/lib/client/live'
-import { listWallets, onWalletsChange, SOLFLARE_URL } from '@/lib/client/wallet'
-import { friendly } from '@/lib/client/trade'
+import { useLive } from '@/lib/client/live'
+import { isSolflare, listWallets, onWalletsChange, SOLFLARE_URL } from '@/lib/client/wallet'
 import { shortWallet } from '@/lib/model/format'
 import { Sheet } from './ui'
 import { useBalances } from '@/lib/client/chain'
@@ -167,7 +166,7 @@ function AlertsToggle() {
   )
 }
 
-/** One place for the wallet: connect one, or look at any address. */
+/** One place for the wallet: connect one, or see the one connected (or shared by link). */
 function AccountSheet({ onClose }: { onClose: () => void }) {
   const { wallet, viewing, view, disconnect } = useLive()
   const [copied, setCopied] = useState(false)
@@ -179,7 +178,7 @@ function AccountSheet({ onClose }: { onClose: () => void }) {
       setTimeout(() => setCopied(false), 2_000)
     } catch { /* clipboard blocked: the address bar still works */ }
   }
-  if (!address) return <WalletPicker onClose={onClose} paste />
+  if (!address) return <WalletPicker onClose={onClose} />
   return (
     <Sheet label="Your wallet" onClose={onClose}>
       <p className="text-sm text-muted">{viewing ? 'Looking at, read only' : 'Connected'}</p>
@@ -193,14 +192,11 @@ function AccountSheet({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** Connect a wallet. With `paste`, or look at any address without connecting. */
-export function WalletPicker({ onClose, paste }: { onClose: () => void; paste?: boolean }) {
-  const { connect, view } = useLive()
+/** Connect a wallet. */
+export function WalletPicker({ onClose }: { onClose: () => void }) {
+  const { connect } = useLive()
   const [wallets, setWallets] = useState<Wallet[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [text, setText] = useState('')
-  const value = text.trim()
-  const ok = ADDRESS_RE.test(value)
 
   useEffect(() => {
     const read = () => setWallets(listWallets())
@@ -210,37 +206,27 @@ export function WalletPicker({ onClose, paste }: { onClose: () => void; paste?: 
 
   return (
     <Sheet label="Add a wallet" onClose={onClose}>
-      <h2 className="text-[24px] font-medium tracking-tight">{paste ? 'Add your wallet' : 'Connect Solflare'}</h2>
-      <p className="mt-1 text-sm text-muted">Your positions are read from it. Connecting doesn’t move anything.</p>
+      <h2 className="text-[24px] font-medium tracking-tight">Connect a wallet</h2>
+      <p className="mt-1 text-sm text-muted">Trade Swing and Perps from it, and see your bets on every venue. Connecting doesn’t move anything.</p>
       <ul className="mt-5 space-y-2">
         {wallets.map((w) => (
           <li key={w.name}>
             <button className="pill flex h-14 w-full items-center gap-3 rounded-[14px] px-4 text-[15px] font-medium"
-              onClick={() => connect(w).then(onClose).catch((e: Error) => setError(friendly(e.message)))}>
+              onClick={() => connect(w).then(onClose).catch((e: Error) => setError(/reject|denied|cancel/i.test(e.message) ? 'You cancelled the request in your wallet.' : e.message))}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={w.icon} alt="" className="size-7 rounded-lg" /> {w.name}
+              {isSolflare(w) && <span className="ml-auto text-[13px] font-normal text-accent">Recommended</span>}
             </button>
           </li>
         ))}
       </ul>
-      {wallets.length === 0 && (
+      {!wallets.some(isSolflare) && (
         <div className="mt-2">
-          <a href={SOLFLARE_URL} target="_blank" rel="noopener noreferrer" className="pill-accent flex h-14 w-full items-center justify-center rounded-[14px] text-[15px] font-medium">Get Solflare</a>
-          <p className="mt-2 text-sm text-muted">Momentum Markets signs in with Solflare. Install it, then reload this page.</p>
+          <a href={SOLFLARE_URL} target="_blank" rel="noopener noreferrer" className={clsx('flex h-14 w-full items-center justify-center rounded-[14px] text-[15px] font-medium', wallets.length ? 'pill' : 'pill-accent')}>Get Solflare</a>
+          <p className="mt-2 text-sm text-muted">{wallets.length ? 'Solflare works best here: it signs one-tap sessions and Momentum’s devnet trades.' : 'No Solana wallet found in this browser. Install one, then reload this page.'}</p>
         </div>
       )}
       {error && <p role="alert" className="mt-3 text-sm text-second">{error}</p>}
-      {paste && (
-        <form className="mt-6 border-t border-line pt-5" onSubmit={(e) => { e.preventDefault(); if (ok) { view(value); onClose() } }}>
-          <label htmlFor="address" className="text-sm font-medium">Or look at any wallet</label>
-          <p className="mt-0.5 text-xs text-muted">Positions are public on Solana. This can’t trade.</p>
-          <div className="well mt-3 flex items-center gap-2 rounded-[14px] p-1.5 pl-4">
-            <input id="address" value={text} onChange={(e) => setText(e.target.value)} placeholder="Solana address" autoComplete="off" spellCheck={false}
-              className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-dim" />
-            <button disabled={!ok} className={clsx('h-10 rounded-[12px] px-5 text-sm font-medium', ok ? 'pill-accent' : 'bg-tint/[0.05] text-dim')}>Look</button>
-          </div>
-        </form>
-      )}
     </Sheet>
   )
 }

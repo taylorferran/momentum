@@ -1,5 +1,10 @@
 //! Feed: a game's live win chance, the median of World, Polymarket and Kalshi, published by one
 //! oracle key (docs/contracts.md §3). Swing and Perps read these accounts.
+//!
+//! The oracle sends each venue's price and when it read it; the program drops stale readings
+//! (an order book older than 20 s, a World trade older than 60 s), needs two fresh order books
+//! (Polymarket and Kalshi), and takes the median itself. Every input is in the transaction's
+//! `ReadingsPublished` event, so anyone can check the number against the venues.
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program::hash::hash;
 
@@ -16,6 +21,17 @@ pub const STATUS_FINAL: u8 = 2;
 /// Outcomes 0 home, 1 away, 2 draw are the results; 3 is the share, the game's one number
 /// (the home side's win chance plus half the draw), which settles at 50% on a draw.
 pub const OUTCOME_SHARE: u8 = 3;
+
+/// Venue bits in a reading and in `Feed::venues`.
+pub const VENUE_WORLD: u8 = 1;
+pub const VENUE_POLYMARKET: u8 = 2;
+pub const VENUE_KALSHI: u8 = 4;
+/// An order book's price older than this is stale.
+pub const FRESH_BOOK_S: i64 = 20;
+/// World posts no quote, only trades: one older than this is stale.
+pub const FRESH_TRADE_S: i64 = 60;
+/// How far the TWAP may sit outside the last minute's samples (2 cents).
+pub const TWAP_ROOM: u32 = 20_000;
 
 pub const PLAY_HOME_SCORED: u8 = 1;
 pub const PLAY_AWAY_SCORED: u8 = 2;
@@ -61,13 +77,39 @@ pub mod feed {
         Ok(())
     }
 
-    pub fn publish(ctx: Context<Oracle>, price: u32, twap: u32, spread: u32, venues: u8, ts: i64) -> Result<()> {
+    /// Each venue's price for this outcome and when the oracle read it. The price is the median of
+    /// the fresh ones; at least two fresh order books are needed. The TWAP (the oracle's average of
+    /// its own recent medians) must lie within what the Feed has shown over the last minute, give
+    /// or take `TWAP_ROOM`.
+    pub fn publish(ctx: Context<Oracle>, readings: Vec<Reading>, twap: u32, ts: i64) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let f = &mut ctx.accounts.feed;
         require!(f.status != STATUS_FINAL, FeedError::Final);
-        require!(price <= PPM && twap <= PPM && spread <= PPM, FeedError::BadPrice);
         require!(ts > f.publish_ts && ts <= now + MAX_FUTURE_S, FeedError::BadTimestamp);
-        require!((venues & 0b111).count_ones() >= 2, FeedError::TooFewVenues);
+        require!(readings.len() <= 3 && twap <= PPM, FeedError::BadPrice);
+        let mut venues = 0u8;
+        let mut fresh: Vec<u32> = Vec::with_capacity(3);
+        for r in &readings {
+            require!(matches!(r.venue, VENUE_WORLD | VENUE_POLYMARKET | VENUE_KALSHI) && venues & r.venue == 0, FeedError::BadVenue);
+            require!(r.price_ppm > 0 && r.price_ppm < PPM && r.read_ts <= ts, FeedError::BadPrice);
+            let max_age = if r.venue == VENUE_WORLD { FRESH_TRADE_S } else { FRESH_BOOK_S };
+            if ts - r.read_ts <= max_age {
+                venues |= r.venue;
+                fresh.push(r.price_ppm);
+            }
+        }
+        require!((venues & (VENUE_POLYMARKET | VENUE_KALSHI)).count_ones() == 2, FeedError::TooFewVenues);
+        fresh.sort_unstable();
+        let n = fresh.len();
+        let price = if n % 2 == 1 { fresh[n / 2] } else { ((fresh[n / 2 - 1] as u64 + fresh[n / 2] as u64) / 2) as u32 };
+        let spread = fresh[n - 1] - fresh[0];
+        // Every sample of the last minute counts (a goal's halted samples hold the price before it),
+        // with 2 cents of room for the venues' moves between publishes.
+        let (lo, hi) = f
+            .samples()
+            .filter(|s| s.publish_ts >= ts - 60)
+            .fold((price, price), |(lo, hi), s| (lo.min(s.price_ppm), hi.max(s.price_ppm)));
+        require!(twap + TWAP_ROOM >= lo && twap <= hi + TWAP_ROOM, FeedError::BadTwap);
         f.price_ppm = price;
         f.twap_ppm = twap;
         f.spread_ppm = spread;
@@ -77,6 +119,7 @@ pub mod feed {
         f.bump_seq();
         f.push_sample();
         emit!(Published { feed: f.key(), seq: f.seq, price, twap, spread, venues, ts });
+        emit!(ReadingsPublished { feed: f.key(), seq: f.seq, readings });
         Ok(())
     }
 
@@ -146,6 +189,16 @@ pub struct Config {
     pub admin: Pubkey,
     pub oracle: Pubkey,
     pub bump: u8,
+}
+
+/// One venue's price for a Feed's outcome, as the oracle read it.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reading {
+    /// `VENUE_WORLD`, `VENUE_POLYMARKET` or `VENUE_KALSHI`.
+    pub venue: u8,
+    pub price_ppm: u32,
+    /// When the oracle read it (for World, the trade's own time).
+    pub read_ts: i64,
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Default, InitSpace, Debug, PartialEq, Eq)]
@@ -297,6 +350,12 @@ pub struct Published {
     pub ts: i64,
 }
 #[event]
+pub struct ReadingsPublished {
+    pub feed: Pubkey,
+    pub seq: u64,
+    pub readings: Vec<Reading>,
+}
+#[event]
 pub struct PlayRecorded {
     pub feed: Pubkey,
     pub play_seq: u32,
@@ -331,10 +390,14 @@ pub enum FeedError {
     BadPrice,
     #[msg("Timestamp must move forward and not be more than 5s ahead")]
     BadTimestamp,
-    #[msg("At least two venues are required")]
+    #[msg("Two fresh order books (Polymarket and Kalshi) are required")]
     TooFewVenues,
     #[msg("Unknown play kind")]
     BadPlay,
     #[msg("The score may only go up, on the side that scored")]
     BadScore,
+    #[msg("Unknown or repeated venue")]
+    BadVenue,
+    #[msg("The TWAP is outside what the Feed showed over the last minute")]
+    BadTwap,
 }

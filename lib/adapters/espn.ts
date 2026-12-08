@@ -244,30 +244,6 @@ export async function fetchDetail(g: EspnGame): Promise<GameDetail> {
   return parseSummary(g, s)
 }
 
-const athlete = z.looseObject({ fullName: str, displayName: str, lastName: str })
-const roster = z.looseObject({
-  athletes: z.array(z.union([z.looseObject({ items: z.array(athlete) }), athlete])).nullish(),
-})
-
-export interface Player { name: string; last: string }
-
-export async function fetchRoster(league: LeagueId, teamId: string): Promise<Player[]> {
-  const r = await gate.run(() => getJson(`${BASE}/${PATH[league]}/teams/${encodeURIComponent(teamId)}/roster`, roster))
-  return (r.athletes ?? []).flatMap((a) => ('items' in a && Array.isArray(a.items) ? a.items as z.infer<typeof athlete>[] : [a as z.infer<typeof athlete>]))
-    .flatMap((a) => {
-      const name = a.displayName ?? a.fullName
-      return name ? [{ name, last: a.lastName ?? name.split(' ').at(-1)! }] : []
-    })
-}
-
-/** The one player a word names, by last or full name. Two with the same name: nobody. */
-export function findPlayer(word: string, squads: { side: 'home' | 'away'; players: Player[] }[]): { side: 'home' | 'away'; name: string } | null {
-  const norm = (s: string) => s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
-  const w = norm(word)
-  const hits = squads.flatMap((s) => s.players.filter((p) => norm(p.last) === w || norm(p.name) === w).map((p) => ({ side: s.side, name: p.name })))
-  return hits.length === 1 ? hits[0]! : null
-}
-
 const NOISE = /^(Official Timeout|.*Timeout|Coin Toss|Start Delay|End Delay|Substitution|VAR.*|Kickoff Return.*|.*Challenge.*|.*Review.*|Jumpball)$/i
 const NOISE_TEXT = /enters the game|timeout|challenge|instant replay|jump ball|vs\. .* gains possession/i
 const SWING = 0.05

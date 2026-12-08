@@ -8,18 +8,19 @@ import { VENUE_LABEL } from '@/lib/model/types'
 import { exposure } from '@/lib/model/exposure'
 import { cents } from '@/lib/model/format'
 import { indexPrice, oddsOf, type Result } from '@/lib/model/odds'
+import { swingClosed, swingPhase } from '@/lib/model/swingHours'
 import { LEAGUE_LABEL } from '@/lib/matching/teams'
 import { useLive } from '@/lib/client/live'
 import { shareOf } from '@/lib/sim/feed'
 import { Segmented, TeamBall, TextTabs } from '../kit'
 import { Pnl, Tick, VenueIcon } from '../ui'
 import { Loading } from '../Games'
-import { byDay, PITCH, profit, sidesOf, status, useHome, type HomeData } from './home'
+import { byDay, PITCH, sidesOf, status, useHome, type HomeData } from './home'
 
 /**
  * The front page sells Swing and Perps: the pitch with the market to trade now
  * beside it, every game as a market with its index and a way into each, then
- * the three ways to trade a game (Lock profit carries the wallet's own bets).
+ * the two ways to trade a game.
  */
 export function Home() {
   const h = useHome()
@@ -52,10 +53,10 @@ function useSettled(has: boolean): boolean {
   return ok || has
 }
 
-/** Venues with game prices (Mentioned's words aren't), in display order. */
+/** Venues with game prices, in display order. */
 function usePriced(): Venue[] {
   const { state } = useLive()
-  return (state?.meta.venues ?? []).filter((v) => v !== 'mentioned')
+  return state?.meta.venues ?? []
 }
 
 function useOdds(g: Game): Partial<Record<Venue, Odds>> {
@@ -84,7 +85,7 @@ function useWindowLeft(windowS = 300): number {
 }
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-/** The top of the page: the headline across the full width, the punch line centred under it, then the market to trade now. */
+/** The top of the page: what this is and what it's priced by, then the market to trade now. */
 function Hero({ h }: { h: HomeData }) {
   const venues = usePriced()
   const g = h.market
@@ -96,18 +97,8 @@ function Hero({ h }: { h: HomeData }) {
         <span className="flex -space-x-1">{venues.map((v) => <VenueIcon key={v} venue={v} size={22} />)}</span>
         priced by {PITCH.sources}
       </p>
-      <div className="@container mt-4 text-center">
-        {/* One line at every width: the size follows the page (the line is 8.26em wide in Big Shoulders 800). */}
-        <h1 className="whitespace-nowrap font-display text-[length:clamp(40px,11.6cqi,180px)] font-extrabold uppercase leading-[0.86]">
-          {PITCH.title.slice(0, -PITCH.mark.length)}<span className="momentum-word">{PITCH.mark}</span>
-        </h1>
-        {/* One line from small tablets up: 26.36em wide in Archivo 500, so 3.6cqi fits. Phones wrap it. */}
-        <p className="mt-5 text-balance text-[19px] font-medium leading-snug tracking-[-0.01em] sm:whitespace-nowrap sm:text-[length:clamp(15px,3.6cqi,34px)] md:mt-7">
-          {PITCH.hook} <span className="text-muted">{PITCH.sub}</span>
-        </p>
-      </div>
       {g ? <LiveMarket g={g} h={h} />
-        : <p className="mt-10 text-center text-[15px] text-muted">{h.loading ? 'Loading markets' : 'No game is priced right now.'}</p>}
+        : <p className="mt-5 text-center text-[15px] text-muted">{h.loading ? 'Loading markets' : 'No game is priced right now.'}</p>}
     </section>
   )
 }
@@ -145,8 +136,10 @@ function LiveMarket({ g, h }: { g: Game; h: HomeData }) {
   const mine = h.held.get(g.id) ?? []
   const of = (s: 'home' | 'away') => (m === null ? null : s === 'home' ? m.home : 1 - m.home)
   const share = of(a)
+  // Live, Swing runs from kickoff until late in the game (lib/model/swingHours.ts).
+  const shut = h.replayMode ? null : swingClosed(swingPhase(g), g)
   return (
-    <section aria-label="The market to trade now" className="puff mt-10 overflow-hidden rounded-[28px] md:mt-14">
+    <section aria-label="The market to trade now" className="puff mt-5 overflow-hidden rounded-[28px]">
       <Link href={swing(g)} className="block p-5 transition-colors hover:bg-tint/[0.02] md:p-8">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[13px] text-muted">
           <p className="flex items-center gap-1.5" suppressHydrationWarning>
@@ -154,7 +147,7 @@ function LiveMarket({ g, h }: { g: Game; h: HomeData }) {
             {g.status === 'live' ? 'Live now' : 'Up next'} · {LEAGUE_LABEL[g.league]} · {status(g)}
           </p>
           <p suppressHydrationWarning>
-            {h.replayMode ? 'A Swing window every 20 seconds' : <>This Swing window closes in <span className="font-medium tabular-nums text-ink">{mmss(left)}</span></>}
+            {h.replayMode ? 'A Swing window every 20 seconds' : shut ? null : <>This Swing window closes in <span className="font-medium tabular-nums text-ink">{mmss(left)}</span></>}
           </p>
         </div>
 
@@ -188,7 +181,7 @@ function LiveMarket({ g, h }: { g: Game; h: HomeData }) {
       </Link>
 
       <div className="flex flex-col gap-4 border-t border-line p-5 md:flex-row md:items-center md:justify-between md:px-8 md:py-6">
-        <p className="text-[22px] font-medium leading-tight tracking-tight md:text-[26px]">Who gains in the next five minutes?</p>
+        <p className="text-[22px] font-medium leading-tight tracking-tight md:text-[26px]" suppressHydrationWarning>{shut ? shut.title : 'Who gains in the next five minutes?'}</p>
         <div className="grid grid-cols-2 gap-2 md:flex">
           {([a, b] as const).map((s) => (
             <Link key={s} href={swing(g)} className={clsx('flex h-14 min-w-0 items-center justify-center gap-1.5 truncate rounded-[14px] px-6 text-[16px] font-semibold md:min-w-[150px]', s === 'home' ? 'pill-yes' : 'pill-no')}>
@@ -331,16 +324,16 @@ function Row({ g, h }: { g: Game; h: HomeData }) {
   )
 }
 
-/** The three ways to trade a game. Lock profit carries the wallet's own bets. */
+/** The two ways to trade a game. */
 function Products({ h }: { h: HomeData }) {
   const g = h.market
   return (
     <section aria-label="How to trade a game">
-      <h2 className="text-[28px] font-medium tracking-tight md:text-[32px]">Three ways to trade a game</h2>
-      <div className="mt-5 grid gap-4 md:grid-cols-3">
+      <h2 className="text-[28px] font-medium tracking-tight md:text-[32px]">Two ways to trade a game</h2>
+      <div className="mt-5 grid gap-4 md:grid-cols-2">
         <Card tag="Swing" title="Who gains, every five minutes" href={g ? swing(g) : null} cta="Play Swing" points={[
           'Pick the team you think gains in the next five minutes. Right pays $1 a share.',
-          'Gains means their chances rise: every venue’s price, in one number that moves with every play.',
+          'Gains means their chances beat the price to beat: where they start, plus what the clock alone would do. So a blowout still has two sides.',
           'A new window every five minutes, all game, on the middle of Polymarket, Kalshi and World.',
         ]} />
         <Card tag="Perps" title="Win chance, up to 5x" href={g ? perps(g) : null} cta="Open perps" accent points={[
@@ -348,11 +341,10 @@ function Products({ h }: { h: HomeData }) {
           'Orders that fire on a play: “close if they score”, “go long when we do”.',
           'Goal guard: after a score nobody is liquidated until the venues agree on the new price.',
         ]} />
-        <LockCard h={h} />
       </div>
       <p className="mt-5 flex items-center gap-2 text-[14px] text-muted">
         <svg viewBox="0 0 24 24" className="size-4 shrink-0 text-accent" fill="currentColor" aria-hidden><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>
-        One-tap: approve once in Solflare, then every order is one tap. The session key can’t withdraw, and stops at its time and caps.
+        One-tap: approve once in your wallet, then every order is one tap. The session key can’t withdraw, and stops at its time and caps.
       </p>
     </section>
   )
@@ -371,33 +363,3 @@ function Card({ tag, title, points, href, cta, accent }: { tag: string; title: s
   )
 }
 
-/** Lock profit, with the wallet's own bets on other venues when there are any. */
-function LockCard({ h }: { h: HomeData }) {
-  const p = profit(h)
-  const best = [...h.held.keys()].map((id) => h.all.find((g) => g.id === id)).find((g): g is Game => !!g && g.status !== 'final')
-  const empty = h.empty && !h.readingWallet
-  return (
-    <article className="puff flex flex-col rounded-[24px] p-5">
-      <p className="text-[13px] font-semibold text-accent">Lock profit</p>
-      <h3 className="mt-1 text-[22px] font-medium leading-tight tracking-tight">Bank a bet you hold anywhere</h3>
-      {empty ? (
-        <>
-          <p className="mt-4 flex-1 text-[15px] leading-snug text-second">
-            Bills Yes on World at 38¢, and now they’re 70¢? Short them here and take +$44.80 whichever way it ends. Your bet stays where it is.
-          </p>
-          <button onClick={h.addWallet} className="pill mt-5 h-12 rounded-[14px] text-[15px] font-medium">Add wallet</button>
-          <p className="mt-2 text-[12px] text-dim">{h.readingWallet ? 'Reading this wallet' : 'Reads World, Polymarket and Kalshi bets. Nothing moves.'}</p>
-        </>
-      ) : (
-        <>
-          <p className="mt-4 text-[13px] text-muted">{p.label}</p>
-          <p className="text-[36px] font-normal leading-none tracking-tight tabular-nums">
-            {h.e.pnlUsd === null ? <Tick k={Math.round(h.worth * 100)}>{p.text}</Tick> : <Tick k={Math.round(h.e.pnlUsd * 100)}><Pnl value={h.e.pnlUsd} /></Tick>}
-          </p>
-          <p className="mt-2 flex-1 text-[15px] text-second">{h.positions.length} {h.positions.length === 1 ? 'bet' : 'bets'} on {h.held.size} {h.held.size === 1 ? 'game' : 'games'}, across other venues. Lock any of it so full time pays the same either way.</p>
-          {best && <Link href={perps(best)} className="pill-accent mt-5 flex h-12 items-center justify-center rounded-[14px] text-[15px] font-medium">Lock profit on {best.home.short} v {best.away.short}</Link>}
-        </>
-      )}
-    </article>
-  )
-}

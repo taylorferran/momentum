@@ -5,7 +5,6 @@ import { resolveTeam, splitTeamPair } from '../lib/matching/teams'
 import { parseScore, toMarket as jupMarket, midPrice } from '../lib/adapters/jupiter'
 import { toMarket as kalshiMarket } from '../lib/adapters/kalshi'
 import { topMarkets, venueOf } from '../lib/server/live'
-import { splitMatches } from '../components/Words'
 import { cents, usd } from '../lib/model/format'
 import type { Game, Market } from '../lib/model/types'
 
@@ -54,7 +53,7 @@ test('every pair of teams splits back to itself', () => {
 const game = (id: string, startsAt: string, away: string, home: string): Game => ({
   id, league: 'nfl', startsAt, status: 'scheduled',
   away: resolveTeam('nfl', away)!, home: resolveTeam('nfl', home)!,
-  externalIds: { jupiterEventIds: [], mentionedMarketIds: [] },
+  externalIds: { jupiterEventIds: [] },
 })
 
 test('findGame needs both teams in the window, and refuses two candidates', () => {
@@ -121,13 +120,6 @@ test('a held market stays listed however quiet it is', () => {
   const out = topMarkets([...many, mk('mine', 0, 'closed')], new Set(['mine']))
   assert.equal(out[0]!.id, 'mine')
   assert.equal(out.length, 60)
-})
-
-test('transcript highlighting respects word edges and special characters', () => {
-  const hits = (t: string, w: string[]) => splitMatches(t, w).filter((p) => p.hit).map((p) => p.text)
-  assert.deepEqual(hits('Here comes the blitz, blitzing again', ['Blitz']), ['blitz'])
-  assert.deepEqual(hits('Mbappé scores in the US, plus C++', ['Mbappé', 'C++']), ['Mbappé', 'C++'])
-  assert.deepEqual(hits('nothing', []), [])
 })
 
 test('money never prints as -0 or a negative zero profit', () => {

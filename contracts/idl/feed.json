@@ -298,6 +298,12 @@
     },
     {
       "name": "publish",
+      "docs": [
+        "Each venue's price for this outcome and when the oracle read it. The price is the median of",
+        "the fresh ones; at least two fresh order books are needed. The TWAP (the oracle's average of",
+        "its own recent medians) must lie within what the Feed has shown over the last minute, give",
+        "or take `TWAP_ROOM`."
+      ],
       "discriminator": [
         129,
         177,
@@ -341,20 +347,18 @@
       ],
       "args": [
         {
-          "name": "price",
-          "type": "u32"
+          "name": "readings",
+          "type": {
+            "vec": {
+              "defined": {
+                "name": "Reading"
+              }
+            }
+          }
         },
         {
           "name": "twap",
           "type": "u32"
-        },
-        {
-          "name": "spread",
-          "type": "u32"
-        },
-        {
-          "name": "venues",
-          "type": "u8"
         },
         {
           "name": "ts",
@@ -503,6 +507,19 @@
         86,
         206
       ]
+    },
+    {
+      "name": "ReadingsPublished",
+      "discriminator": [
+        168,
+        28,
+        129,
+        111,
+        181,
+        150,
+        187,
+        114
+      ]
     }
   ],
   "errors": [
@@ -539,7 +556,7 @@
     {
       "code": 6006,
       "name": "TooFewVenues",
-      "msg": "At least two venues are required"
+      "msg": "Two fresh order books (Polymarket and Kalshi) are required"
     },
     {
       "code": 6007,
@@ -550,6 +567,16 @@
       "code": 6008,
       "name": "BadScore",
       "msg": "The score may only go up, on the side that scored"
+    },
+    {
+      "code": 6009,
+      "name": "BadVenue",
+      "msg": "Unknown or repeated venue"
+    },
+    {
+      "code": 6010,
+      "name": "BadTwap",
+      "msg": "The TWAP is outside what the Feed showed over the last minute"
     }
   ],
   "types": [
@@ -814,6 +841,61 @@
           {
             "name": "ts",
             "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Reading",
+      "docs": [
+        "One venue's price for a Feed's outcome, as the oracle read it."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "venue",
+            "docs": [
+              "`VENUE_WORLD`, `VENUE_POLYMARKET` or `VENUE_KALSHI`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "price_ppm",
+            "type": "u32"
+          },
+          {
+            "name": "read_ts",
+            "docs": [
+              "When the oracle read it (for World, the trade's own time)."
+            ],
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ReadingsPublished",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "feed",
+            "type": "pubkey"
+          },
+          {
+            "name": "seq",
+            "type": "u64"
+          },
+          {
+            "name": "readings",
+            "type": {
+              "vec": {
+                "defined": {
+                  "name": "Reading"
+                }
+              }
+            }
           }
         ]
       }

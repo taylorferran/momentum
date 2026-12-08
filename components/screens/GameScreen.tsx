@@ -15,14 +15,13 @@ import { Segmented, TeamBall, TextTabs } from '../kit'
 import { Feed } from '../Feed'
 import { Discover, Movers } from '../Discover'
 import { InfoCard } from '../GameCards'
-import { Transcript } from '../Words'
 import { RecapButton } from '../Recap'
 import { JupSellSheet } from '../JupTrade'
 import { WalletPicker } from '../Nav'
 import { Pnl, Side, SourceIcon, Tick, VenueIcon } from '../ui'
 import { LineChart, type Pin } from './charts'
 import { GameTabs, TradeTeaser } from '../trade/parts'
-import { headline, odds, useGame, wordAria, wordStatus, type WordRow } from './data'
+import { headline, useGame } from './data'
 import { sidesOf, status } from './home'
 
 /**
@@ -47,10 +46,9 @@ export function GameScreen({ notice }: { notice?: ReactNode }) {
   )
 }
 
-/** The venues this page shows prices from (Mentioned's words are not game prices). */
+/** The venues this page shows prices from. */
 function useVenues(): Venue[] {
-  const { state } = useGame()
-  return state.meta.venues.filter((v) => v !== 'mentioned')
+  return useGame().state.meta.venues
 }
 
 /** Every venue with this game, with a link to its own page where one is known. */
@@ -266,12 +264,12 @@ function YourBets({ notice }: { notice?: ReactNode }) {
         </p>
         {none && <button onClick={() => setAdding(true)} className="pill-accent mt-4 h-11 w-full rounded-[14px] text-[15px] font-medium">Add wallet</button>}
         {notice}
-        {adding && <WalletPicker paste onClose={() => setAdding(false)} />}
+        {adding && <WalletPicker onClose={() => setAdding(false)} />}
       </section>
     )
   }
   const need = new Map(d.needs.map((x) => [x.p.id, x.n]))
-  const list = [...d.positions].sort((a, b) => Number(a.status !== 'open' && a.status !== 'locked') - Number(b.status !== 'open' && b.status !== 'locked'))
+  const list = [...d.positions].sort((a, b) => Number(a.status !== 'open') - Number(b.status !== 'open'))
   return (
     <section className="puff rounded-[20px] p-5" aria-label="Your bets">
       <p className="text-[13px] text-muted">{h.label}</p>
@@ -301,7 +299,7 @@ function BetRow({ p, need }: { p: UnifiedPosition; need?: { standing: keyof type
     <div className="flex items-center gap-3 py-3">
       <VenueIcon venue={p.venue} size={22} label />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[15px] font-medium">{p.marketTitle} {p.product === 'most' || p.product === 'free-most' ? null : <Side side={p.side} />}</p>
+        <p className="truncate text-[15px] font-medium">{p.marketTitle} <Side side={p.side} /></p>
         <p className="flex items-center gap-1.5 truncate text-[12px] text-muted tabular-nums">
           {need && <span className={clsx('size-1.5 shrink-0 rounded-full', LIGHT[need.standing])} aria-label={need.standing} />}
           {done ?? need?.text ?? `${count(p.contracts)}${p.avgPriceUsd === null ? '' : ` at ${cents(p.avgPriceUsd)}`}`}
@@ -324,7 +322,7 @@ function BetRow({ p, need }: { p: UnifiedPosition; need?: { standing: keyof type
   )
 }
 
-const PLAY_KINDS = new Set<FeedEvent['kind']>(['score', 'play', 'status', 'move', 'word'])
+const PLAY_KINDS = new Set<FeedEvent['kind']>(['score', 'play', 'status', 'move'])
 
 /** The last few things that happened, on a wide screen beside the prices. The Plays tab has them all. */
 function Latest() {
@@ -351,22 +349,17 @@ function Latest() {
   )
 }
 
-type Tab = 'words' | 'plays' | 'markets' | 'info'
-const TAB_LABEL: Record<Tab, string> = { words: 'Words', plays: 'Plays', markets: 'All markets', info: 'Info' }
+type Tab = 'plays' | 'markets' | 'info'
+const TABS: readonly Tab[] = ['plays', 'markets', 'info']
+const TAB_LABEL: Record<Tab, string> = { plays: 'Plays', markets: 'All markets', info: 'Info' }
 
 function Sections() {
   const d = useGame()
-  const tabs = (['words', 'plays', 'markets', 'info'] as const).filter((t) => t !== 'words' || d.words.length > 0)
-  const [tab, setTab] = useState<Tab>(d.words.length ? 'words' : 'plays')
-  const on = tabs.includes(tab) ? tab : tabs[0]!
+  const [on, setTab] = useState<Tab>('plays')
   return (
     <section className="mt-4 lg:mt-6" aria-label="More on this game">
-      <TextTabs label="Sections" value={on} onChange={setTab} options={tabs.map((t) => [t, TAB_LABEL[t], t === 'words' ? d.words.length : undefined] as const)} />
+      <TextTabs label="Sections" value={on} onChange={setTab} options={TABS.map((t) => [t, TAB_LABEL[t]] as const)} />
       <div role="tabpanel" className="mt-4 space-y-4">
-        {on === 'words' && <>
-          <Words />
-          <Transcript lines={d.lines} words={d.words.map((w) => w.w?.label ?? w.name)} />
-        </>}
         {on === 'plays' && <div className="flat rounded-[20px] px-4 py-3 md:px-5"><Feed events={d.events} positions={d.positions} /></div>}
         {on === 'markets' && <>
           <Movers game={d.game} markets={d.markets} lines={d.series} />
@@ -377,39 +370,5 @@ function Sections() {
           : <p className="flat rounded-[20px] px-5 py-8 text-[15px] text-muted">Nothing more on this game yet.</p>)}
       </div>
     </section>
-  )
-}
-
-/** Mentioned's words, when they're switched on: one line each, tap for the whole word. */
-function Words() {
-  const d = useGame()
-  return (
-    <ul className="flat overflow-hidden rounded-[20px] py-1.5">
-      {d.words.map((r) => (
-        <li key={r.m.id}>
-          <button onClick={() => d.openWord(r.m.id)} aria-label={wordAria(r)}
-            className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-tint/[0.03] md:px-5">
-            <Dot r={r} />
-            <span className="min-w-0 flex-1">
-              <span className={clsx('flex items-baseline gap-2 text-[15px] font-medium', r.missed && 'text-muted line-through')}>
-                <span className="truncate">{r.name}</span>
-                {r.held.map((s) => <span key={s} className="shrink-0 text-[12px] no-underline"><Side side={s} /></span>)}
-              </span>
-              <span className="block truncate text-[12px] text-muted">{wordStatus(r)}</span>
-            </span>
-            <span className={clsx('w-14 shrink-0 text-right text-[13px] tabular-nums', r.said ? 'font-medium text-up' : 'text-muted')}>{r.said ? 'Said' : r.missed ? 'No' : odds(r)}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-function Dot({ r }: { r: WordRow }) {
-  return (
-    <span aria-hidden className={clsx('flex size-7 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold',
-      r.said ? 'bg-up text-page' : r.missed ? 'bg-track text-dim' : r.held.length ? 'bg-accent text-on-accent' : 'bg-track text-second')}>
-      {r.said ? '✓' : r.name[0]?.toUpperCase()}
-    </span>
   )
 }

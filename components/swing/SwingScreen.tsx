@@ -8,18 +8,31 @@
 //
 // Kept to one question a window: which team gains by the end of it? Up is the
 // home side gaining, Down the away side, and the screen says team names, not
-// Up, Down or the line's figures: who is ahead in words, the clock and the line's
-// path against its start. Pick a team, an amount, buy; in a window's last
+// Up or Down: who is ahead in words, the clock and the line's path against the
+// price to beat. That is the line at the start plus the clock's drift, how far it
+// would move in the window with no score (lib/sim/drift.ts): a leading side's
+// chances rise as time runs out, so they have to gain more than that to win the
+// window, and the screen says what the clock added. Pick a team, an amount, buy; in a window's last
 // stretch a buy goes into the next one. The rules sit behind "How Swing works".
+// Live, windows run from kickoff until late in the game (lib/model/swingHours.ts);
+// outside those hours, with no window running, the page says when they start or
+// that they're over. A replay keeps them open throughout.
+//
+// Nothing here changes size as data loads or a state comes and goes: every
+// message has a slot that is always there (the note under the buy button, the
+// Cash out row, three rows of your windows, ten past windows), so the cards
+// never jump.
 
 import clsx from 'clsx'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import type { Game } from '@/lib/model/types'
 import type { Point } from '@/lib/model/series'
-import { feedOf, health, isTie, swingCall, swingFee, windowAt, money, SWING_FEE, type Hold, type Quote, type Window } from '@/lib/sim/exchange'
+import { beatOf, feedOf, health, isTie, swingCall, swingFee, windowAt, money, SWING_FEE, type Hold, type Quote, type Window } from '@/lib/sim/exchange'
 import type { Feed } from '@/lib/sim/feed'
 import { VENUE_LABEL } from '@/lib/model/types'
-import { useSize } from '../screens/charts'
+import { swingClosed, swingPhase } from '@/lib/model/swingHours'
+import { windowOf } from '@/lib/chain/view'
+import { LineChart } from '../screens/charts'
 import { useGame } from '../screens/data'
 import { sidesOf } from '../screens/home'
 import { VenueIcon } from '../ui'
@@ -33,6 +46,14 @@ const ln = (p: number | null) => (p === null ? '-' : (p * 100).toFixed(1))
 /** Up is the home side gaining, Down the away side. */
 const SIDE_TEAM = { up: 'home', down: 'away' } as const
 const minutes = (s: number) => (s < 60 ? `${s} seconds` : `${Math.round(s / 60)} minutes`)
+/** Under this the clock's drift isn't worth saying (it shows as 0.0). */
+const NO_DRIFT = 0.0005
+/** What the clock did to the price to beat, in words: "(the clock adds 1.7)". */
+const clockNote = (drift: number | null) =>
+  drift === null || Math.abs(drift) < NO_DRIFT ? '' : ` (the clock ${drift > 0 ? 'adds' : 'takes off'} ${Math.abs(drift * 100).toFixed(1)})`
+/** The one-line ask under the window's question. */
+const ask = (g: Game, beat: number | null) =>
+  `Back ${g.home.short} if their chances end above ${beat === null ? 'the price to beat' : ln(beat)}, ${g.away.short} if below.`
 
 export function SwingScreen() {
   const x = useExchange()
@@ -43,6 +64,11 @@ export function SwingScreen() {
   // Near the end a buy goes into the next window: too late to call this one.
   const late = cur.end - x.fs.now <= Math.min(30, x.fs.windowS * 0.15)
   const w = late ? next : cur
+  // Outside Swing hours a window trades only if it was opened in them (the bot
+  // decides, on chain); the simulation opens none.
+  const { game: g } = useGame()
+  const shut = x.replay ? null : swingClosed(swingPhase(g, x.fs.now * 1000), g)
+  const runs = (v: Window) => !shut || (x.chain && !!windowOf(x.cg, v)?.market)
 
   return (
     <div>
@@ -55,14 +81,15 @@ export function SwingScreen() {
       */}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <section aria-label="Swing window" className="puff flex min-w-0 flex-col rounded-[24px] p-5 lg:col-start-1 lg:row-start-1">
-          <WindowCard feed={feed} w={cur} q={x.quote(cur)} />
+          {runs(cur) ? <WindowCard feed={feed} w={cur} q={x.quote(cur)} /> : <Closed feed={feed} msg={shut!} />}
         </section>
         <section aria-label="Buy" className="puff flex flex-col rounded-[24px] p-5 lg:col-start-2 lg:row-start-1">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="text-[20px] font-medium tracking-tight">Pick a side</h2>
-            <p className="text-[13px] text-muted tabular-nums">{late ? `Next window, ${hhmm(next.start, secs)} to ${hhmm(next.end, secs)}` : `Until ${hhmm(cur.end, secs)}`}</p>
+            {runs(w) && <p className="text-[13px] text-muted tabular-nums">{late ? `Next window, ${hhmm(next.start, secs)} to ${hhmm(next.end, secs)}` : `Until ${hhmm(cur.end, secs)}`}</p>}
           </div>
-          <BuyBox w={w} q={x.quote(w)} />
+          {/* Outside Swing hours the same box, not trading, so the card keeps its shape. */}
+          <BuyBox w={w} q={runs(w) ? x.quote(w) : { ...x.quote(w), paused: true, reason: `${runs(cur) ? 'That was the last window for now. ' : ''}${shut!.detail}` }} />
         </section>
         <div className="lg:col-start-2 lg:row-start-2"><Holdings /></div>
         <div className="lg:col-start-2 lg:row-start-3 [&>section]:h-full"><AccountCard /></div>
@@ -73,14 +100,42 @@ export function SwingScreen() {
   )
 }
 
-/** Where the window stands now: which team is ahead of the start, or level. */
-function standing(g: Game, beat: number | null, live: number | null, from: string) {
-  if (beat === null || live === null) return { head: 'Starting', tone: 'text-ink', sub: 'The start is set as the window opens.' }
+/** No window running: when Swing opens, or that it's over for this game. Laid out as WindowCard, so the card doesn't change shape. */
+function Closed({ feed, msg }: { feed: Feed; msg: { title: string; head: string; detail: string } }) {
+  const x = useExchange()
+  const { game: g } = useGame()
+  const pts = useMemo(() => feed.line.filter(([t]) => t >= x.fs.now - 2 * x.fs.windowS), [feed.line, x.fs.now, x.fs.windowS])
+  return (
+    <>
+      <div className="min-w-0">
+        <h1 className="text-[24px] font-medium leading-tight tracking-tight">{msg.title}</h1>
+        <p className="mt-1.5 text-[15px] leading-snug text-second">{ask(g, null)}</p>
+      </div>
+      <div className="mt-6" role="status" aria-live="polite">
+        <p className="text-[44px] font-semibold leading-none tracking-[-0.03em] text-second">{msg.head}</p>
+        <p className="mt-2 min-h-[2lh] text-[14px] text-muted">{msg.detail}</p>
+      </div>
+      <WindowChart pts={pts} beat={null} start={x.fs.now} end={x.fs.now} g={g} />
+    </>
+  )
+}
+
+/** Where the window stands now: which team is ahead of the price to beat, or level with it. */
+function standing(g: Game, beat: number | null, drift: number | null, live: number | null, end: number) {
+  // The game ended inside the window: the program decides it on the final result, so say who that favours.
+  if (g.status === 'final' && beat !== null && live !== null) {
+    const call = swingCall(beat, live)
+    return {
+      head: 'Game over', tone: 'text-ink',
+      sub: `The final result decides this window: ${call === 'tie' ? 'level, so every share pays back 50¢' : `${live > beat ? g.home.short : g.away.short} gained`}. It pays out at ${hhmm(end)}.`,
+    }
+  }
+  if (beat === null || live === null) return { head: 'Starting', tone: 'text-ink', sub: 'The price to beat is set as the window opens.' }
+  const line = `Price to beat ${ln(beat)}${clockNote(drift)} · now ${ln(live)}`
   const call = swingCall(beat, live)
-  if (call === 'tie') return { head: 'No change yet', tone: 'text-ink', sub: `Level since ${from}. If it ends level, every share pays back 50¢.` }
-  const d = Math.round((live - beat) * 1000) / 10
-  const t = d > 0 ? g.home.short : g.away.short
-  return { head: `${t} ahead`, tone: d > 0 ? 'text-up' : 'text-down', sub: `${t}’s chances up ${Math.abs(d).toFixed(1)} since ${from}` }
+  if (call === 'tie') return { head: 'Level', tone: 'text-ink', sub: `${line}. If it ends level, every share pays back 50¢.` }
+  const up = live > beat
+  return { head: `${up ? g.home.short : g.away.short} ahead`, tone: up ? 'text-up' : 'text-down', sub: line }
 }
 
 /** The window as it plays: one question, who is ahead with the clock, and the line against where it started. */
@@ -89,16 +144,32 @@ function WindowCard({ feed, w, q }: { feed: Feed; w: Window; q: Quote }) {
   const { game: g } = useGame()
   const secs = x.fs.windowS < 60
   const left = w.end - x.fs.now
-  const pts = useMemo(() => feed.line.filter(([t]) => t >= w.start - x.fs.windowS), [feed.line, w.start, x.fs.windowS])
-  const s = standing(g, q.beat, q.live, hhmm(w.start, secs))
+  // The line the window is decided on: its average over the last minute (the
+  // TWAP), from the window's start to now, ending on the figure the headline
+  // uses. The raw line is jumpier and can sit the other side of the price to
+  // beat, which would have the chart and the words disagree.
+  const step = Math.max(1, Math.round(x.fs.windowS / 100))
+  const tick = Math.floor(x.fs.now / step)
+  const pts = useMemo((): Point[] => {
+    const out: Point[] = []
+    const to = Math.min(tick * step, w.end)
+    for (let t = w.start; t <= to; t += step) { const v = x.ctx.twap('share', t); if (v !== null) out.push([t, v]) }
+    if (q.live === null || !out.length) return out
+    // On devnet the figure is the chain's own average, a touch off the one worked out here: ease the
+    // last few points onto it rather than end on a jump.
+    const off = q.live - out.at(-1)![1], n = Math.min(6, out.length)
+    for (let i = 0; i < n; i++) { const k = out.length - n + i; out[k] = [out[k]![0], out[k]![1] + off * ((i + 1) / n)] }
+    if (out.length < 2) out.unshift([w.start - step, out[0]![1]])
+    return out
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- tick stands for now, rounded to a step
+  }, [x.ctx, w.start, w.end, step, tick, q.live])
+  const s = standing(g, q.beat, q.drift, q.live, w.end)
   return (
     <>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-[24px] font-medium leading-tight tracking-tight">Who gains by {hhmm(w.end, secs)}?</h1>
-          <p className="mt-1.5 text-[15px] leading-snug text-second">
-            Back {g.home.short} if their chances rise in the next {minutes(x.fs.windowS)}, {g.away.short} if they fall.
-          </p>
+          <p className="mt-1.5 text-[15px] leading-snug text-second">{ask(g, q.beat)}</p>
         </div>
         <div className="shrink-0 text-right">
           <p className="text-[28px] font-medium leading-none tracking-tight tabular-nums">{clock(left)}</p>
@@ -110,44 +181,28 @@ function WindowCard({ feed, w, q }: { feed: Feed; w: Window; q: Quote }) {
 
       <div className="mt-6" role="status" aria-live="polite">
         <p className={clsx('text-[44px] font-semibold leading-none tracking-[-0.03em]', s.tone)}>{s.head}</p>
-        <p className="mt-2 text-[14px] text-muted tabular-nums">{s.sub}</p>
+        <p className="mt-2 min-h-[2lh] text-[14px] text-muted tabular-nums">{s.sub}</p>
       </div>
       <WindowChart pts={pts} beat={q.beat} start={w.start} end={w.end} g={g} />
     </>
   )
 }
 
+/**
+ * The window's line against the price to beat: green while the home side is
+ * ahead of it, red while the away side is. The axis runs to the window's end,
+ * so the line fills in as the window plays.
+ */
 function WindowChart({ pts, beat, start, end, g }: { pts: Point[]; beat: number | null; start: number; end: number; g: Game }) {
-  const [ref, { w, h }] = useSize<HTMLDivElement>({ w: 640, h: 220 })
-  const view = useMemo(() => {
-    if (pts.length < 2) return null
-    const t0 = pts[0]![0], t1 = Math.max(end, pts.at(-1)![0])
-    let lo = Math.min(...pts.map((p) => p[1]), beat ?? 1), hi = Math.max(...pts.map((p) => p[1]), beat ?? 0)
-    const pad = Math.max(0.004, (hi - lo) * 0.25); lo -= pad; hi += pad
-    const X = (t: number) => ((t - t0) / Math.max(1, t1 - t0)) * w
-    const Y = (v: number) => 14 + (1 - (v - lo) / (hi - lo)) * (h - 28)
-    const d = pts.map(([t, v], i) => `${i ? 'L' : 'M'}${X(t).toFixed(1)} ${Y(v).toFixed(1)}`).join('')
-    return { X, Y, d, last: pts.at(-1)! }
-  }, [pts, beat, end, w, h])
+  const call = pts.length ? swingCall(beat, pts.at(-1)![1]) : 'void'
+  const stroke = { up: 'var(--color-up)', down: 'var(--color-down)', tie: 'var(--color-second)', void: 'var(--color-accent)' }[call]
+  const open = end > start
   return (
-    <div ref={ref} role="img" aria-label={`The Momentum line this window${beat !== null ? `, started at ${ln(beat)}` : ''}`} className="relative mt-5 min-h-[220px] flex-1 overflow-hidden rounded-[16px] border border-line">
-      {view ? (
-        <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="absolute inset-0 size-full" aria-hidden>
-          <rect x={view.X(start)} y={0} width={Math.max(0, view.X(end) - view.X(start))} height={h} fill="var(--color-accent)" opacity={0.04} />
-          {beat !== null && <line x1={0} x2={w} y1={view.Y(beat)} y2={view.Y(beat)} stroke="var(--color-dim)" strokeDasharray="4 5" vectorEffect="non-scaling-stroke" />}
-          <path d={view.d} fill="none" stroke={{ up: 'var(--color-up)', down: 'var(--color-down)', tie: 'var(--color-second)', void: 'var(--color-second)' }[swingCall(beat, view.last[1])]} strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-          <line x1={view.X(end)} x2={view.X(end)} y1={0} y2={h} stroke="var(--color-faint)" vectorEffect="non-scaling-stroke" />
-          <circle cx={view.X(view.last[0])} cy={view.Y(view.last[1])} r={4} fill="var(--color-accent)" />
-        </svg>
-      ) : <p className="grid h-full place-items-center text-sm text-muted">The line starts once there are two prices.</p>}
-      {view && (
-        <>
-          <span className="absolute left-3 top-2 text-[12px] font-medium text-up">▲ {g.home.short} gaining</span>
-          <span className="absolute bottom-2 left-3 text-[12px] font-medium text-down">▼ {g.away.short} gaining</span>
-        </>
-      )}
-      {view && beat !== null && <span className="absolute right-3 text-[11px] font-medium text-muted" style={{ top: view.Y(beat) - 18 }}>Start</span>}
-    </div>
+    <LineChart pts={pts} fmt={ln} tick={(v, step) => (v * 100).toFixed(step < 0.01 ? 1 : 0)} stroke={stroke} minSpan={0.01}
+      until={open ? end : undefined} split={beat ?? undefined}
+      levels={beat === null ? [] : [{ v: beat, label: 'Price to beat', color: 'var(--color-second)' }]}
+      corners={{ top: <span className="text-up">{g.home.short} gaining</span>, bottom: <span className="text-down">{g.away.short} gaining</span> }}
+      label={`The Momentum line this window${beat !== null ? `, price to beat ${ln(beat)}` : ''}`} className="mt-5 min-h-[260px] flex-1" />
   )
 }
 
@@ -160,64 +215,85 @@ function History({ cur }: { cur: Window }) {
     const out: { start: number; call: 'up' | 'down' | 'tie' | null; move: number | null }[] = []
     for (let k = 1; k <= 10; k++) {
       const start = cur.start - k * x.fs.windowS
-      const b = x.ctx.twap('share', start), f = x.ctx.twap('share', start + x.fs.windowS)
-      const call = swingCall(b, f)
-      out.push({ start, call: call === 'void' ? null : call, move: b === null || f === null ? null : f - b })
+      const w = { key: `share:${start}`, result: 'share' as const, start, end: start + x.fs.windowS }
+      // Decided on chain: what the window paid. Otherwise worked out the same way from the line.
+      const m = x.chain ? windowOf(x.cg, w)?.market : null
+      const decided = m && m.status !== 0 ? ([null, 'up', 'down', 'tie'] as const)[m.status] ?? null : undefined
+      const { beat } = beatOf(x.ctx, 'share', start)
+      const f = x.ctx.twap('share', w.end)
+      const call = decided !== undefined ? decided : swingCall(beat, f)
+      out.push({ start, call: call === 'void' ? null : call, move: beat === null || f === null ? null : f - beat })
     }
     return out.reverse()
-  }, [x.ctx, cur.start, x.fs.windowS])
-  const any = past.some((p) => p.call !== null)
+  }, [x.ctx, x.chain, x.cg, cur.start, x.fs.windowS])
+  // Always ten tiles, blank until a window has a result, stretched to fill the card beside your windows.
   return (
     <section aria-label="Past windows" className="puff flex h-full flex-col rounded-[24px] p-5">
-      <p className="text-[13px] text-muted">{any ? `Who gained, last ${past.length} windows` : 'Who gained'}</p>
-      {!any ? <p className="my-auto py-4 text-[15px] text-muted">Each window shows here once it has ended.</p> : (
-      <ol className="my-auto grid grid-cols-5 gap-y-4 pt-4 sm:grid-cols-10">
+      <p className="text-[13px] text-muted">Who gained, last {past.length} windows</p>
+      <ol className="mt-4 grid min-h-[150px] flex-1 grid-cols-5 gap-2 sm:grid-cols-10">
         {past.map((p) => (
-          <li key={p.start} className="text-center tabular-nums"
-            title={`${hhmm(p.start, secs)}${p.move === null ? '' : `, ${p.move >= 0 ? '+' : ''}${(p.move * 100).toFixed(1)}`}`}>
-            <span className={clsx('block text-[15px] font-medium', { up: 'text-up', down: 'text-down', tie: 'text-second', none: 'text-dim' }[p.call ?? 'none'])}>
-              {p.call === null ? '·' : p.call === 'tie' ? 'Level' : `${p.call === 'up' ? '▲' : '▼'} ${g[p.call === 'up' ? 'home' : 'away'].code.toUpperCase()}`}
+          <li key={p.start} className="flex flex-col tabular-nums"
+            title={`${hhmm(p.start, secs)}${p.move === null ? '' : `, ${p.move >= 0 ? '+' : ''}${(p.move * 100).toFixed(1)} against the price to beat`}`}>
+            <span className={clsx('flex flex-1 flex-col items-center justify-center rounded-[12px] px-1 py-3 text-center',
+              { up: 'bg-up/[0.12] text-up', down: 'bg-down/[0.12] text-down', tie: 'bg-tint/[0.06] text-second', none: 'bg-tint/[0.03] text-dim' }[p.call ?? 'none'])}>
+              <span className="text-[15px] font-semibold">{p.call === null ? '-' : p.call === 'tie' ? 'Level' : g[p.call === 'up' ? 'home' : 'away'].code.toUpperCase()}</span>
+              {p.move !== null && p.call !== null && <span className="mt-0.5 text-[12px] opacity-80">{p.move >= 0 ? '+' : ''}{(p.move * 100).toFixed(1)}</span>}
             </span>
-            <span className="mt-1 block text-[12px] text-muted">{hhmm(p.start, secs)}</span>
+            <span className="mt-1.5 text-center text-[12px] text-muted">{hhmm(p.start, secs)}</span>
           </li>
         ))}
       </ol>
-      )}
     </section>
   )
 }
 
-/** Where the line comes from: each venue's own line and the middle of them, which is the one traded. The goal guard shows here. */
+/**
+ * Where the line comes from: each venue's own line and the middle of them,
+ * which is the one traded, as a row of figures that fills the card. What the
+ * line is sits behind the i. A halt (the goal guard) shows under the figures.
+ */
 function LineSource({ feed }: { feed: Feed }) {
   const x = useExchange()
   const { game: g } = useGame()
   return (
     <section aria-label="The Momentum line" className="puff flex h-full flex-col rounded-[24px] p-5">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[13px] text-muted">The Momentum line: the middle of the venues</p>
+        <p className="flex items-center gap-2 text-[13px] text-muted">
+          The Momentum line: the middle of the venues
+          <Info>
+            {g.home.short}’s win chance{g.league === 'epl' ? ' plus half the draw' : ''}, out of 100, from each venue’s prices scaled to add up to 100. It ends at 100 if {g.home.short} win{g.league === 'epl' ? ', 50 for a draw' : ''} and 0 if {g.away.short} win. A window is decided on its average over the last minute.
+            {x.replay && <> Replay: a {x.fs.twapS}s average and {x.fs.windowS}s windows, so a whole game fits in a few minutes.</>}
+          </Info>
+        </p>
         <FeedBadge feed={feed} />
       </div>
-      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
+      <div className="mt-4 grid flex-1 grid-cols-2 content-center gap-4 sm:grid-cols-4">
         {feed.venues.map((v) => (
-          <span key={v.venue} className="flex items-center gap-2 text-[15px]">
-            <VenueIcon venue={v.venue} size={20} />
-            <span className="text-second">{VENUE_LABEL[v.venue]}</span>
-            <span className="font-medium tabular-nums">{ln(v.price)}</span>
-          </span>
+          <div key={v.venue}>
+            <p className="flex items-center gap-2 text-[13px] text-muted"><VenueIcon venue={v.venue} size={16} />{VENUE_LABEL[v.venue]}</p>
+            <p className="mt-1.5 text-[28px] font-medium leading-none tracking-tight tabular-nums">{ln(v.price)}</p>
+          </div>
         ))}
-        {!feed.venues.length && <span className="text-[15px] text-muted">No venue is pricing every result right now.</span>}
-        <span className="ml-auto flex items-baseline gap-2">
-          <span className="text-[13px] text-muted">Line</span>
-          <span className="text-[28px] font-medium leading-none tracking-tight tabular-nums">{ln(feed.price)}</span>
-        </span>
+        {!feed.venues.length && <p className="col-span-2 self-center text-[15px] text-muted">No venue is pricing every result right now.</p>}
+        <div className="sm:col-start-4">
+          <p className="text-[13px] text-second">The line</p>
+          <p className="mt-1.5 text-[28px] font-semibold leading-none tracking-tight tabular-nums">{ln(feed.price)}</p>
+        </div>
       </div>
-      <div className="mt-auto pt-4" />
-      <p className="border-t border-line pt-4 text-[13px] leading-snug text-muted">
-        {g.home.short}’s win chance{g.league === 'epl' ? ' plus half the draw' : ''}, out of 100, from each venue’s prices scaled to add up to 100. It ends at 100 if {g.home.short} win{g.league === 'epl' ? ', 50 for a draw' : ''} and 0 if {g.away.short} win.
-      </p>
-      {feed.status === 'halted' && <p role="status" className="mt-3 text-[14px] leading-snug text-warn">{feed.reason}. Windows wait for the venues to agree again.</p>}
-      {x.replay && <p className="mt-2 text-[12px] text-dim">Replay: a {x.fs.twapS}s average and {x.fs.windowS}s windows, so a whole game fits in a few minutes.</p>}
+      {feed.status === 'halted' && <p role="status" className="mt-4 text-[13px] leading-snug text-warn">{feed.reason}. Windows wait for the venues to agree again.</p>}
     </section>
+  )
+}
+
+/** A small i that shows a note on hover or focus. */
+function Info({ children }: { children: ReactNode }) {
+  return (
+    <span className="group relative inline-flex">
+      <button type="button" aria-label="What is this?" className="grid size-[18px] place-items-center rounded-full text-[11px] font-semibold text-muted ring-1 ring-faint transition-colors hover:text-ink hover:ring-second focus-visible:text-ink">i</button>
+      <span role="tooltip" className="pointer-events-none invisible absolute left-1/2 top-full z-40 mt-2 w-[300px] -translate-x-1/2 rounded-[12px] bg-raised px-3.5 py-3 text-[13px] leading-snug text-second opacity-0 shadow-lg ring-1 ring-tint/10 transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
+        {children}
+      </span>
+    </span>
   )
 }
 
@@ -250,7 +326,6 @@ function BuyBox({ w, q }: { w: Window; q: Quote }) {
   }
   return (
     <div className="mt-4 flex flex-1 flex-col">
-      {q.paused && q.reason && <p role="status" className="mb-3 text-[14px] leading-snug text-warn">{q.reason}</p>}
       <div className="grid grid-cols-2 gap-2">
         {order.map((s) => {
           const on = side === s
@@ -286,14 +361,16 @@ function BuyBox({ w, q }: { w: Window; q: Quote }) {
         <p className="text-[28px] font-semibold leading-none tracking-tight tabular-nums text-up">{q.paused ? '-' : money(shares)}</p>
       </div>
 
-      {error && <p role="alert" className="mt-3 text-[14px] text-down">{error}</p>}
       <button type="button" disabled={busy || q.paused || shares < 0.01} onClick={() => void buy()}
         className={clsx('mt-4 h-14 w-full rounded-[14px] text-[17px] font-semibold disabled:opacity-50', side === 'up' ? 'pill-yes' : 'pill-no')}>
-        {busy ? (x.session ? 'Signing' : 'Check Solflare') : !x.wallet ? 'Connect Solflare' : `Back ${team} · ${money(dollars)}`}
+        {busy ? (x.session ? 'Signing' : 'Check your wallet') : !x.wallet ? 'Connect wallet' : `Back ${team} · ${money(dollars)}`}
       </button>
-      <p className="mt-2 text-center text-[12px] text-dim">{x.session ? 'One-tap is on: no popup.' : 'Solflare asks to approve each order. One-tap skips that.'}</p>
+      {/* One slot, two lines tall, for whichever matters most: the error, why it's not trading, or how signing works. */}
+      <p role={error ? 'alert' : 'status'} className={clsx('mt-2 min-h-[2lh] text-center text-[12px] leading-snug', error ? 'text-down' : q.paused && q.reason ? 'text-warn' : 'text-dim')}>
+        {error ?? (q.paused && q.reason ? q.reason : x.session ? 'One-tap is on: no popup.' : 'Your wallet asks to approve each order. One-tap skips that.')}
+      </p>
 
-      {held && held.outcome === null && held.up + held.down > 0 && <CashOut w={w} q={q} held={held} />}
+      <CashOut w={w} q={q} held={held && held.outcome === null && held.up + held.down > 0 ? held : null} />
 
       <div className="mt-auto pt-4" />
       <details className="group border-t border-line pt-3">
@@ -301,7 +378,8 @@ function BuyBox({ w, q }: { w: Window; q: Quote }) {
           How Swing works <span className="text-dim group-open:hidden">+</span>
         </summary>
         <ul className="mt-2 space-y-1.5 text-[13px] leading-snug text-muted">
-          <li>Every {minutes(x.fs.windowS)} a new window opens. Back {g.home.short} if you think their chances rise by the end of it, {g.away.short} if you think they fall. If they end level (within 0.05), every share pays back 50¢.</li>
+          <li>Every {minutes(x.fs.windowS)} a new window opens. Back {g.home.short} if you think their chances end above the price to beat, {g.away.short} if below. If they end level with it (within 0.05), every share pays back 50¢.</li>
+          <li>The price to beat is where the chances start, plus what the clock alone would do to them in the window. A side that’s ahead gains a little every minute nobody scores, so they have to gain more than that. Either side can win any window, however the game is going.</li>
           <li>Each share you hold on the right side pays $1 into your balance when the window ends. The wrong side pays nothing. You can cash out before the end.</li>
           <li>The chances are one number for the game, the Momentum line: {g.home.short}’s win chance{g.league === 'epl' ? ' plus half the draw' : ''}, out of 100, from the middle of Polymarket, Kalshi and World, averaged over {x.fs.twapS} seconds. If it can’t be set, every share pays 50¢.</li>
           <li>Fee: {(SWING_FEE * 100).toFixed(0)}% × price × (1 - price), the most at 50¢.</li>
@@ -316,15 +394,16 @@ function sideName(g: Game, h: Pick<Hold, 'result'>, s: 'up' | 'down'): string {
   return h.result === 'share' ? g[SIDE_TEAM[s]].short : s === 'up' ? 'Up' : 'Down'
 }
 
-/** Shares already held in this window, and selling them back before the end. */
-function CashOut({ w, q, held }: { w: Window; q: Quote; held: Hold }) {
+/** Shares already held in this window, and selling them back before the end. Always there, so buying doesn't grow the card. */
+function CashOut({ w, q, held }: { w: Window; q: Quote; held: Hold | null }) {
   const x = useExchange()
   const { game: g } = useGame()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const sides = (['up', 'down'] as const).filter((s) => held[s] > 0)
-  const worth = sides.reduce((sum, s) => sum + held[s] * (s === 'up' ? q.up.bid : q.down.bid) - swingFee(held[s], s === 'up' ? q.up.bid : q.down.bid), 0)
+  const sides = held ? (['up', 'down'] as const).filter((s) => held[s] > 0) : []
+  const worth = !held ? 0 : sides.reduce((sum, s) => sum + held[s] * (s === 'up' ? q.up.bid : q.down.bid) - swingFee(held[s], s === 'up' ? q.up.bid : q.down.bid), 0)
   const sell = async () => {
+    if (!held) return
     setBusy(true); setError(null)
     for (const s of sides) {
       const r = await x.act(`Swing sell ${s} ${held[s]} ${w.key}`, 0, { kind: 'swingSell', w, q, side: s, shares: held[s] })
@@ -333,15 +412,16 @@ function CashOut({ w, q, held }: { w: Window; q: Quote; held: Hold }) {
     setBusy(false)
   }
   return (
-    <div className="mt-4 border-t border-line pt-4">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[14px] font-medium tabular-nums">You hold {sides.map((s) => `${held[s].toLocaleString()} ${sideName(g, held, s)}`).join(' and ')}</p>
-          <p className="text-[13px] text-muted tabular-nums">Paid {money(held.cost)}{q.paused ? '' : ` · sells now for ${money(worth)}`}</p>
-        </div>
-        <button type="button" disabled={busy || q.paused} onClick={() => void sell()} className={textAction}>{busy ? 'Selling' : 'Cash out'}</button>
+    <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-4">
+      <div className="min-w-0">
+        <p className={clsx('truncate text-[14px] font-medium tabular-nums', !held && 'text-muted')}>
+          {held ? `You hold ${sides.map((s) => `${held[s].toLocaleString()} ${sideName(g, held, s)}`).join(' and ')}` : 'No shares in this window'}
+        </p>
+        <p role={error ? 'alert' : undefined} className={clsx('truncate text-[13px] tabular-nums', error ? 'text-down' : 'text-muted')}>
+          {error ?? (held ? `Paid ${money(held.cost)}${q.paused ? '' : ` · sells now for ${money(worth)}`}` : 'Cash out any time before the end.')}
+        </p>
       </div>
-      {error && <p role="alert" className="mt-2 text-[13px] text-down">{error}</p>}
+      <button type="button" disabled={!held || busy || q.paused} onClick={() => void sell()} className={clsx(textAction, !held && 'invisible')}>{busy ? 'Selling' : 'Cash out'}</button>
     </div>
   )
 }
@@ -360,11 +440,16 @@ function Holdings() {
         <p className="text-[13px] text-muted">Your windows</p>
         {list.length > HOLDS_SHOWN && <button type="button" onClick={() => setAll(!all)} className={textAction}>{all ? 'Show fewer' : `Show all ${list.length}`}</button>}
       </div>
-      {list.length ? (
-        <ul className="mt-2 divide-y divide-line">
+      {/* At least three rows, blank ones held open, so the first buy doesn't grow the card. */}
+      <div className="relative mt-2">
+        <ul className="divide-y divide-line">
           {shown.map((h) => <HoldRow key={h.key} h={h} />)}
+          {Array.from({ length: Math.max(0, HOLDS_SHOWN - shown.length) }, (_, i) => (
+            <li key={`blank${i}`} aria-hidden className="invisible py-2.5 text-[14px]"><p>-</p><p className="text-[12px]">-</p></li>
+          ))}
         </ul>
-      ) : <p className="my-auto py-4 text-[15px] text-muted">Back a team and your window shows here.</p>}
+        {!list.length && <p className="absolute inset-0 grid place-items-center text-[15px] text-muted">Back a team and your window shows here.</p>}
+      </div>
     </section>
   )
 }

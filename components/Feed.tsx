@@ -12,7 +12,7 @@ type Filter = 'all' | 'mine' | 'game' | 'prices' | 'news' | 'trades'
 const FILTERS: { id: Filter; label: string; kinds: FeedEvent['kind'][] | null }[] = [
   { id: 'all', label: 'All', kinds: null },
   { id: 'mine', label: 'Affects you', kinds: null },
-  { id: 'game', label: 'Game', kinds: ['score', 'play', 'status', 'word'] },
+  { id: 'game', label: 'Game', kinds: ['score', 'play', 'status'] },
   { id: 'prices', label: 'Price moves', kinds: ['move'] },
   { id: 'news', label: 'News and injuries', kinds: ['news', 'injury'] },
   { id: 'trades', label: 'Trades', kinds: ['trade'] },
@@ -57,7 +57,7 @@ function Entry({ e, mine }: { e: FeedEvent; mine: boolean }) {
     <div className={clsx('flex gap-3.5 rounded-[14px] py-2.5')}>
       <span className="relative z-10 h-fit rounded-[30%] ring-4 ring-surface"><SourceIcon source={e.source} kind={e.kind} size={36} /></span>
       <div className="min-w-0 flex-1">
-        <p className={clsx('text-[15px] leading-snug', e.kind === 'score' || e.kind === 'word' || e.kind === 'move' ? 'font-medium text-ink' : 'font-medium text-second')}>{e.title}</p>
+        <p className={clsx('text-[15px] leading-snug', e.kind === 'score' || e.kind === 'move' ? 'font-medium text-ink' : 'font-medium text-second')}>{e.title}</p>
         <p className="mt-0.5 text-xs text-muted tabular-nums" suppressHydrationWarning>
           {[e.clock, time(e.at), e.detail].filter(Boolean).join(', ')}
           {mine && <span className="ml-2 rounded-full bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent">{e.marketIds ? 'You hold this' : 'Affects you'}</span>}
@@ -70,7 +70,7 @@ function Entry({ e, mine }: { e: FeedEvent; mine: boolean }) {
       )}
       {e.kind === 'trade' && e.amount !== undefined && (
         <span className="shrink-0 text-right">
-          <span className="block text-sm font-medium tabular-nums">{e.tokens ? `${compact(e.amount)} tokens` : usd(e.amount)}</span>
+          <span className="block text-sm font-medium tabular-nums">{usd(e.amount)}</span>
           {e.to !== undefined && <span className="block text-xs text-muted tabular-nums">Yes {cents(e.to)}</span>}
         </span>
       )}

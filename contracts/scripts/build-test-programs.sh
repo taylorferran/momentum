@@ -5,7 +5,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p target/litesvm
-for p in gusdc feed swing perps; do
+# Perps and Swing take the tests' relay key (feature test-relayer) in place of Kora's.
+for p in gusdc feed; do
   cargo-build-sbf --manifest-path "programs/$p/Cargo.toml" --arch v2 --sbf-out-dir target/litesvm
+done
+for p in swing perps; do
+  cargo-build-sbf --manifest-path "programs/$p/Cargo.toml" --arch v2 --sbf-out-dir target/litesvm --features test-relayer
 done
 rm -f target/litesvm/*-keypair.json

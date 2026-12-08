@@ -14,5 +14,5 @@ solana-sdk = "2.2"
 book = { path = "../crates/book", package = "gameday-book" }
 gusdc = { path = "../programs/gusdc", features = ["no-entrypoint"] }
 feed = { path = "../programs/feed", features = ["no-entrypoint"] }
-swing = { path = "../programs/swing", features = ["no-entrypoint"] }
-perps = { path = "../programs/perps", features = ["no-entrypoint"] }
+swing = { path = "../programs/swing", features = ["no-entrypoint", "test-relayer"] }
+perps = { path = "../programs/perps", features = ["no-entrypoint", "test-relayer"] }

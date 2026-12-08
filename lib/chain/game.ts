@@ -5,7 +5,7 @@
 import { getBase58Decoder, type Address, type Instruction } from '@solana/kit'
 import type { Result } from '../sim/feed'
 import {
-  ata, CODERS, createAtaIx, GUSDC_MINT, ix, OUTCOME, pda, PDAS, PROGRAMS, UNITS, type Remaining,
+  ata, CODERS, createAtaIx, GUSDC_MINT, ix, OUTCOME, pda, PDAS, PROGRAMS, RELAY_SIGNER, UNITS, type Remaining,
 } from './programs'
 import {
   decode, decodeBook, perpsLevels, type BookAcct, type ChainLevel, type FeedAcct, type PerpMarketAcct, type SplinesAcct,
@@ -16,7 +16,7 @@ import { b64, DEVNET_RPC, DEVNET_RPC_2, endpoints, Rpc, tokenAmount } from './se
 export const WINDOW_S = 300
 export const windowStart = (t: number, w = WINDOW_S) => Math.floor(t / w) * w
 
-/** Portfolio 0 is every trader's own: subaccount 0 is cross margin, 1..ISOLATED are isolated (Lock profit). */
+/** Portfolio 0 is every trader's own: subaccount 0 is cross margin, 1..ISOLATED are isolated. */
 export const ISOLATED = 4
 
 export interface ResultAddrs { result: Result; outcome: number; feed: Address; market: Address; splines: Address }
@@ -178,12 +178,13 @@ export interface PerpArgs {
 /** Price steps one place_order can match before the program runs out of heap (measured: 30 fits, 50 doesn't). */
 export const MATCH_STEPS = 30
 
+/** An order. Anything but post-only can take, so it carries the relay's co-signature (`RELAYER`). */
 export const perpOrderIx = (side: PerpsSide, signer: Address, trader: Address, o: PerpArgs) => trade('place_order', side, signer, trader, {
   args: {
     side: o.side === 'buy' ? 'Buy' : 'Sell', price_ticks: toTicks(o.price), lots: toLots(o.contracts), kind: o.kind,
     reduce_only: !!o.reduceOnly, min_fill_lots: 0n, last_valid_slot: 0n, match_limit: o.matchLimit ?? 0, self_trade: 'DecrementTake',
   },
-}, makerAccounts(side, trader))
+}, [...makerAccounts(side, trader), ...(o.kind === 'PostOnly' ? [] : [RELAY_SIGNER])])
 
 export const cancelOrdersIx = (side: PerpsSide, signer: Address, trader: Address, ids: bigint[]) => trade('cancel_orders', side, signer, trader, { order_ids: ids })
 
@@ -191,10 +192,13 @@ export type TriggerArg =
   | { TakeProfit: { price_ppm: number } } | { StopLoss: { price_ppm: number } } | 'HomeScores' | 'AwayScores'
   | { NextScoreBy: { away: boolean } } | { PeriodEnds: { period: number } } | { ScoreIs: { home: number; away: number } }
 
+/** Price triggers (take profit, stop loss) are free; the house writes event triggers and is paid their premium, so it rides along. */
+export const isEventTrigger = (t: TriggerArg) => !(typeof t === 'object' && ('TakeProfit' in t || 'StopLoss' in t))
+
 export const conditionalIx = (side: PerpsSide, signer: Address, trader: Address, trigger: TriggerArg, o: { buy: boolean; contracts: number; slippage: number; reduceOnly: boolean }) =>
   trade('place_conditional', side, signer, trader, {
     args: { trigger, side: o.buy ? 'Buy' : 'Sell', lots: toLots(o.contracts), slippage_ppm: Math.round(o.slippage * UNITS.ppm), reduce_only: o.reduceOnly },
-  })
+  }, isEventTrigger(trigger) ? makerAccounts(side, trader) : [])
 
 export const cancelConditionalIx = (side: PerpsSide, signer: Address, trader: Address, id: number) => trade('cancel_conditional', side, signer, trader, { id })
 
@@ -202,7 +206,7 @@ export const cancelConditionalIx = (side: PerpsSide, signer: Address, trader: Ad
 export const createTraderIx = (authority: Address, payer: Address, trader: Address, portfolio = 0, subaccount = 0) =>
   ix('perps', 'create_trader', { authority, payer, trader }, { portfolio, subaccount })
 
-/** An isolated account (Lock profit) opened by the cross account's owner or its trading key. */
+/** An isolated account opened by the cross account's owner or its trading key. */
 export const createIsolatedIx = (signer: Address, payer: Address, cross: Address, isolated: Address, subaccount: number) =>
   ix('perps', 'create_isolated', { signer, payer, cross, isolated }, { subaccount })
 
@@ -265,7 +269,7 @@ export async function swingOrderIx(w: SwingWindow, user: Address, o: SwingArgs):
       action: o.action === 'buy' ? 'Buy' : 'Sell', outcome: o.outcome === 'up' ? 'Up' : 'Down', price: Math.min(99, Math.max(1, Math.round(o.cents))),
       shares: BigInt(Math.floor(o.shares)), kind: o.kind, min_fill_shares: 0n, last_valid_slot: 0n, match_limit: 0, self_trade: 'DecrementTake',
     },
-  }, await swingMakers(w, user, takerIsBid))
+  }, [...(await swingMakers(w, user, takerIsBid)), ...(o.kind === 'PostOnly' ? [] : [RELAY_SIGNER])])
 }
 
 /**
@@ -285,7 +289,7 @@ export async function swingOrderAcctIx(w: SwingWindow, actor: Address, payer: Ad
       action: o.action === 'buy' ? 'Buy' : 'Sell', outcome: o.outcome === 'up' ? 'Up' : 'Down', price: Math.min(99, Math.max(1, Math.round(o.cents))),
       shares: BigInt(Math.floor(o.shares)), kind: 'ImmediateOrCancel', min_fill_shares: 0n, last_valid_slot: 0n, match_limit: 0, self_trade: 'DecrementTake',
     },
-  }, await swingMakers(w, owner, takerIsBid))
+  }, [...(await swingMakers(w, owner, takerIsBid)), RELAY_SIGNER])
 }
 
 /** Anyone, once a window is decided: pay what `owner` holds in it into their trading account. */

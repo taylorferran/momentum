@@ -106,11 +106,14 @@ export interface SwingQuote { fair: number; mid: number; bid: number; ask: numbe
 /**
  * The house's Up bid and ask for a window. `houseNet` is the house's Down
  * shares minus its Up shares: a house long Down raises its Up prices, so
- * traders are drawn to buy Down from it.
+ * traders are drawn to buy Down from it. `drift` is the clock's drift over the
+ * whole window (lib/sim/drift.ts), already in the price to beat: the line is
+ * expected to cover the part of it still to come, so that is added to where it is now.
  */
-export function swingQuote(x: number | null, beat: number | null, sigma: number, left: number, windowS: number, houseNet: number): SwingQuote {
+export function swingQuote(x: number | null, beat: number | null, sigma: number, left: number, windowS: number, houseNet: number, drift = 0): SwingQuote {
   let fair = 0.5
-  if (x !== null && beat !== null) fair = left <= 0 ? (x >= beat ? 1 : 0) : phi((x - beat) / (sigma * Math.sqrt(Math.max(left, 0.25))))
+  const ahead = x !== null ? x + drift * Math.max(0, Math.min(1, left / windowS)) : null
+  if (ahead !== null && beat !== null) fair = left <= 0 ? (ahead >= beat ? 1 : 0) : phi((ahead - beat) / (sigma * Math.sqrt(Math.max(left, 0.25))))
   const mid = Math.min(0.99, Math.max(0.01, fair + 0.01 * (houseNet / SWING_HOUSE.skewShares)))
   const half = left < windowS / 10 ? SWING_HOUSE.lateHalf : SWING_HOUSE.half
   const cl = (p: number) => Math.min(0.99, Math.max(0.01, Math.round(p * 100) / 100))

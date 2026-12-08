@@ -11,7 +11,7 @@ export function holdings(positions: Iterable<UnifiedPosition>): Holdings {
     if (p.status === 'settled') continue
     any = true
     ids.add(p.marketId)
-    if (!p.word && p.venue !== 'mentioned') onGame = true
+    onGame = true
   }
   return { ids, onGame, any }
 }

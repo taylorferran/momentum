@@ -40,13 +40,11 @@ export function groupPositions(positions: Iterable<UnifiedPosition>, games: Reco
   return { held, other }
 }
 
-/** The one game to put forward: yours, then one with words and soon, then whatever is on. */
+/** The one game to put forward: yours, then whatever is on soonest. */
 export function pickGame(games: Game[], held: Held, now = Date.now()): Game | null {
   const open = games.filter((g) => g.status !== 'final')
-  const words = (g: Game) => !!g.venues?.includes('mentioned') && Date.parse(g.startsAt) < now + 36 * 3600_000
   return [...open].sort((a, b) =>
     Number(held.has(b.id)) - Number(held.has(a.id))
-    || Number(words(b)) - Number(words(a))
     || RANK[a.status] - RANK[b.status]
     || Date.parse(a.startsAt) - Date.parse(b.startsAt))[0] ?? null
 }

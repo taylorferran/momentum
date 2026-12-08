@@ -24,6 +24,8 @@ pub struct Env {
     pub svm: LiteSVM,
     pub admin: Keypair,
     pub oracle: Keypair,
+    /// The relay's key (the programs' `RELAYER` under the test-relayer feature).
+    pub relayer: Keypair,
     pub mint: Pubkey,
     pub feed: Pubkey,
     pub treasury: Pubkey,
@@ -42,6 +44,17 @@ pub fn with_remaining(mut i: Instruction, extra: &[Pubkey]) -> Instruction {
     i
 }
 
+/// The tests' relay key: a fixed seed, the `RELAYER` the test-relayer build names.
+pub fn relay_key() -> Keypair {
+    solana_sdk::signer::keypair::keypair_from_seed(&[7u8; 32]).unwrap()
+}
+
+/// The relay co-signs: its key as a signer among the remaining accounts.
+pub fn relayed(mut i: Instruction) -> Instruction {
+    i.accounts.push(AccountMeta::new_readonly(relay_key().pubkey(), true));
+    i
+}
+
 impl Env {
     pub fn new() -> Self {
         let mut svm = LiteSVM::new();
@@ -52,12 +65,16 @@ impl Env {
         }
         let admin = Keypair::new();
         let oracle = Keypair::new();
+        let relayer = relay_key();
+        assert_eq!(relayer.pubkey(), perps::RELAYER, "build with scripts/build-test-programs.sh (test-relayer)");
         svm.airdrop(&admin.pubkey(), 100_000_000_000).unwrap();
         svm.airdrop(&oracle.pubkey(), 10_000_000_000).unwrap();
+        svm.airdrop(&relayer.pubkey(), 10_000_000_000).unwrap();
         let mut env = Env {
             svm,
             admin,
             oracle,
+            relayer,
             mint: pda(&[b"mint"], &gusdc::ID),
             feed: Pubkey::default(),
             treasury: Pubkey::default(),
@@ -112,6 +129,11 @@ impl Env {
             && ixs.iter().any(|i| i.accounts.iter().any(|m| m.is_signer && m.pubkey == self.admin.pubkey()))
         {
             signers.push(&self.admin);
+        }
+        if !signers.iter().any(|k| k.pubkey() == self.relayer.pubkey())
+            && ixs.iter().any(|i| i.accounts.iter().any(|m| m.is_signer && m.pubkey == self.relayer.pubkey()))
+        {
+            signers.push(&self.relayer);
         }
         let tx = Transaction::new_signed_with_payer(ixs, Some(&payer.pubkey()), &signers, self.svm.latest_blockhash());
         let r = self.svm.send_transaction(tx);
@@ -261,8 +283,14 @@ impl Env {
         feed::accounts::Oracle { oracle: self.oracle.pubkey(), config: pda(&[b"config"], &feed::ID), feed: self.feed }
     }
 
+    /// Polymarket and Kalshi read just now, both at `price`.
     pub fn publish_ix(&self, price: u32, ts: i64) -> Instruction {
-        ix(feed::ID, self.oracle_accounts(), feed::instruction::Publish { price, twap: price, spread: 10_000, venues: 0b111, ts })
+        let r = |venue| feed::Reading { venue, price_ppm: price, read_ts: ts };
+        self.readings_ix(vec![r(feed::VENUE_POLYMARKET), r(feed::VENUE_KALSHI)], price, ts)
+    }
+
+    pub fn readings_ix(&self, readings: Vec<feed::Reading>, twap: u32, ts: i64) -> Instruction {
+        ix(feed::ID, self.oracle_accounts(), feed::instruction::Publish { readings, twap, ts })
     }
 
     pub fn publish(&mut self, price: u32, ts: i64) {

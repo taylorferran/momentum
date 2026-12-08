@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ChatMessage, Game, GameInfo } from '@/lib/model/types'
+import { useState } from 'react'
+import type { Game, GameInfo } from '@/lib/model/types'
 import { homeFirst } from '@/lib/matching/teams'
 import { Panel } from './kit'
 
@@ -56,21 +56,3 @@ export function InfoCard({ game: g, info }: { game: Game; info: GameInfo | undef
 const Line = ({ k, v }: { k: string; v: string }) => (
   <div className="flex items-baseline justify-between gap-4"><dt className="text-muted">{k}</dt><dd className="text-right">{v}</dd></div>
 )
-
-/** Mentioned's chat for this game, read only here. */
-export function ChatCard({ chat, url }: { chat: ChatMessage[]; url: string | null }) {
-  const list = useMemo(() => [...chat].sort((a, b) => a.at.localeCompare(b.at)), [chat])
-  const box = useRef<HTMLOListElement>(null)
-  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight }, [list.length])
-  if (!list.length) return null
-  return (
-    <Panel title="Chat on Mentioned">
-      <ol ref={box} className="mt-2 max-h-64 space-y-2 overflow-y-auto overscroll-contain">
-        {list.map((c) => (
-          <li key={c.id} className="text-sm leading-snug [overflow-wrap:anywhere]"><span className="font-medium">{c.name}</span> <span className="text-second">{c.text}</span></li>
-        ))}
-      </ol>
-      {url && <a href={url} target="_blank" rel="noopener noreferrer" className="pill mt-4 flex h-11 items-center justify-center rounded-full text-sm font-medium text-second">Join the chat on Mentioned</a>}
-    </Panel>
-  )
-}

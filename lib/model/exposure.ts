@@ -18,8 +18,6 @@ export interface Exposure {
 export function exposure(positions: Iterable<UnifiedPosition>): Exposure {
   const out: Exposure = { count: 0, stakedUsd: 0, valueUsd: 0, pnlUsd: null, unknown: 0 }
   for (const p of positions) {
-    // Play tokens are not dollars.
-    if (p.tokens) continue
     out.count++
     if (p.costUsd === null || p.valueUsd === null) {
       out.unknown++
@@ -35,6 +33,6 @@ export function exposure(positions: Iterable<UnifiedPosition>): Exposure {
 /** Value of everything priced, cost known or not. Never shown as profit. */
 export function worth(positions: Iterable<UnifiedPosition>): number {
   let sum = 0
-  for (const p of positions) if (!p.tokens && p.valueUsd !== null) sum += p.valueUsd
+  for (const p of positions) if (p.valueUsd !== null) sum += p.valueUsd
   return sum
 }

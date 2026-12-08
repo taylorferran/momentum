@@ -30,7 +30,16 @@ pub const SAMPLE_WINDOW_S: i64 = 60;
 pub const INVALID_GRACE_S: i64 = 3_600;
 
 pub const KIND_PRICE: u8 = 0;
-pub const KIND_WORD: u8 = 1;
+/// A decided window can be closed (its rent back to the keeper) once this little is left in the vault.
+pub const CLOSE_DUST: u64 = 10_000;
+/// The app's fee payer (Kora, behind `/api/relay`). An order that can take liquidity needs its
+/// signature, so it passes through the relay, which holds it for a moment while the game is live
+/// (a speed bump, the way Betfair delays in-play bets): nobody trades the house's quotes faster
+/// than the house can requote them. Resting post-only orders don't need it.
+#[cfg(not(feature = "test-relayer"))]
+pub const RELAYER: Pubkey = anchor_lang::solana_program::pubkey!("4BaPFEgJ6iL6cu5UvAYa9Cg89ySZXGF7QAT29vCGbu9G");
+#[cfg(feature = "test-relayer")]
+pub const RELAYER: Pubkey = anchor_lang::solana_program::pubkey!("GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB");
 
 pub const STATUS_TRADING: u8 = 0;
 pub const STATUS_UP: u8 = 1;
@@ -40,6 +49,13 @@ pub const STATUS_HALF: u8 = 3;
 /// A price window ending within this of its price to beat is a tie: every share pays 50¢.
 /// 500 ppm is 0.05 on the screen's 0 to 100 scale, so a tie is what shows there as no change.
 pub const TIE_PPM: u32 = 500;
+/// The 0 to 100 line in ppm.
+pub const PPM: u32 = 1_000_000;
+/// The clock's drift added to a price to beat is at most this (5 on the 0 to 100 line). A side
+/// leading by one with 10 minutes left gains about 3 in five quiet minutes.
+pub const MAX_DRIFT_PPM: u32 = 50_000;
+/// The price to beat must be recorded this soon after the start, or the window resolves 50/50.
+pub const RECORD_GRACE_S: i64 = 90;
 
 /// What a resting order is, stored in the book's tag.
 pub const TAG_BUY_UP: u32 = 0;
@@ -109,39 +125,11 @@ pub mod swing {
         m.down_mint = ctx.accounts.down_mint.key();
         m.book = ctx.accounts.book.key();
         m.status = STATUS_TRADING;
-        emit!(MarketCreated { market: key, kind: KIND_PRICE, feed: m.feed, word_hash: [0; 32], start_ts, end_ts: m.end_ts });
+        emit!(MarketCreated { market: key, kind: KIND_PRICE, feed: m.feed, start_ts, end_ts: m.end_ts });
         Ok(())
     }
 
-    /// Keeper: "Will this word be said in the window?" Up reads as Yes, Down as No.
-    pub fn create_word_market(
-        ctx: Context<CreateWordMarket>,
-        start_ts: i64,
-        word_hash: [u8; 32],
-        source_id: [u8; 32],
-    ) -> Result<()> {
-        let c = &ctx.accounts.config;
-        require!(!c.paused, SwingError::Paused);
-        let now = Clock::get()?.unix_timestamp;
-        require!(start_ts % c.window_s as i64 == 0 && start_ts > now, SwingError::BadWindow);
-        let key = ctx.accounts.market.key();
-        init_book(&ctx.accounts.book, key)?;
-        let m = &mut ctx.accounts.market;
-        m.kind = KIND_WORD;
-        m.word_hash = word_hash;
-        m.source_id = source_id;
-        m.start_ts = start_ts;
-        m.end_ts = start_ts + c.window_s as i64;
-        m.bump = ctx.bumps.market;
-        m.up_mint = ctx.accounts.up_mint.key();
-        m.down_mint = ctx.accounts.down_mint.key();
-        m.book = ctx.accounts.book.key();
-        m.status = STATUS_TRADING;
-        emit!(MarketCreated { market: key, kind: KIND_WORD, feed: Pubkey::default(), word_hash, start_ts, end_ts: m.end_ts });
-        Ok(())
-    }
-
-    /// Keeper, in the same transaction as `create_market` or `create_word_market`: the vault and
+    /// Keeper, in the same transaction as `create_market`: the vault and
     /// the two escrows (split out to keep each instruction inside the stack limit).
     pub fn create_market_vaults(ctx: Context<CreateMarketVaults>) -> Result<()> {
         let m = &mut ctx.accounts.market;
@@ -179,6 +167,7 @@ pub mod swing {
     /// Buy or sell Up or Down. Makers hit by this order must have their `SwingBalance` in the
     /// remaining accounts; matching stops at the first maker that isn't there.
     pub fn place_order<'info>(ctx: Context<'_, '_, 'info, 'info, PlaceOrder<'info>>, args: PlaceOrderArgs) -> Result<()> {
+        require!(args.kind == OrderType::PostOnly || relayed(ctx.remaining_accounts), SwingError::NotRelayed);
         let now = Clock::get()?;
         let a = &ctx.accounts;
         let o = prepare(&a.config, &a.market, &args, now.unix_timestamp)?;
@@ -239,6 +228,7 @@ pub mod swing {
             matches!(args.kind, OrderType::ImmediateOrCancel | OrderType::FillOrKill | OrderType::Market),
             SwingError::TakeOnly
         );
+        require!(relayed(ctx.remaining_accounts), SwingError::NotRelayed);
         let now = Clock::get()?;
         let a = &ctx.accounts;
         let o = prepare(&a.config, &a.market, &args, now.unix_timestamp)?;
@@ -368,18 +358,29 @@ pub mod swing {
         Ok(())
     }
 
-    /// Anyone, after the start: the price to beat is the TWAP of the first Live sample at or
-    /// after the start (within 60 s).
-    pub fn record_beat(ctx: Context<Record>) -> Result<()> {
+    /// Keeper or oracle, after the start: the price to beat is the TWAP of the first Live sample
+    /// at or after the start (within 60 s), plus the clock's drift: how far the line moves in a
+    /// window where nothing happens (a leading side's chance rises as time runs out). With the
+    /// drift in, Up means the line beat the clock, and a window is close to 50/50 whatever the
+    /// score. The oracle works the drift out from the score and the clock (docs/contracts.md §5);
+    /// it is capped at `MAX_DRIFT_PPM` and must be recorded within `RECORD_GRACE_S` of the start.
+    pub fn record_beat(ctx: Context<RecordBeat>, drift_ppm: i32) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
+        let c = &ctx.accounts.config;
+        let by = ctx.accounts.recorder.key();
+        require!(by == c.keeper || by == c.resolver, SwingError::NotRecorder);
+        require!(drift_ppm.unsigned_abs() <= MAX_DRIFT_PPM, SwingError::BadParams);
         let m = &mut ctx.accounts.market;
         require!(m.kind == KIND_PRICE && m.status == STATUS_TRADING, SwingError::NotTrading);
         require!(m.beat_ts == 0, SwingError::AlreadyRecorded);
         require!(now >= m.start_ts, SwingError::TooEarly);
+        require!(now <= m.start_ts + RECORD_GRACE_S, SwingError::RecordTooLate);
         let s = ctx.accounts.feed.first_live_between(m.start_ts, SAMPLE_WINDOW_S).ok_or(SwingError::NoSample)?;
-        m.beat_ppm = s.twap_ppm;
+        let beat = (s.twap_ppm as i64 + drift_ppm as i64).clamp(0, PPM as i64) as u32;
+        m.beat_ppm = beat;
         m.beat_ts = s.publish_ts;
-        emit!(BeatRecorded { market: m.key(), beat_ppm: s.twap_ppm, ts: s.publish_ts });
+        m.drift_ppm = drift_ppm;
+        emit!(BeatRecorded { market: m.key(), beat_ppm: beat, start_ppm: s.twap_ppm, drift_ppm, ts: s.publish_ts });
         Ok(())
     }
 
@@ -422,24 +423,50 @@ pub mod swing {
         let missing = |target: i64| {
             now > target + SAMPLE_WINDOW_S && f.covers(target) && f.first_live_between(target, SAMPLE_WINDOW_S).is_none()
         };
-        let price_gap = m.kind == KIND_PRICE
-            && ((m.beat_ts == 0 && missing(m.start_ts)) || (now >= m.end_ts && !f.is_final() && missing(m.end_ts)));
+        // No price to beat: no Live sample near the start, or none recorded in time.
+        let no_beat = m.beat_ts == 0 && (missing(m.start_ts) || now > m.start_ts + RECORD_GRACE_S);
+        let price_gap = m.kind == KIND_PRICE && (no_beat || (now >= m.end_ts && !f.is_final() && missing(m.end_ts)));
         require!(late || price_gap, SwingError::NotInvalid);
         m.status = STATUS_HALF;
         emit!(Resolved { market: m.key(), status: STATUS_HALF, beat_ppm: m.beat_ppm, final_ppm: 0 });
         Ok(())
     }
 
-    /// Resolver (the oracle): settle a word window. `proof_hash` is the hash of the transcript
-    /// line that said it, checkable against Mentioned's resolution proof.
-    pub fn resolve_word(ctx: Context<ResolveWord>, said: bool, proof_hash: [u8; 32]) -> Result<()> {
-        let now = Clock::get()?.unix_timestamp;
-        let m = &mut ctx.accounts.market;
-        require!(m.kind == KIND_WORD && m.status == STATUS_TRADING, SwingError::NotTrading);
-        require!(now >= m.end_ts, SwingError::TooEarly);
-        m.status = if said { STATUS_UP } else { STATUS_DOWN };
-        m.proof_hash = proof_hash;
-        emit!(Resolved { market: m.key(), status: m.status, beat_ppm: 0, final_ppm: if said { 1_000_000 } else { 0 } });
+    /// Keeper, once a decided window has paid everyone out (no shares left, no resting orders and
+    /// at most `CLOSE_DUST` in the vault): sweep the dust to the treasury and close the book, the
+    /// vault, the escrows and the market, their rent back to the keeper. The two share mints stay
+    /// (SPL mints can't be closed).
+    pub fn close_window(ctx: Context<CloseWindow>) -> Result<()> {
+        let a = &ctx.accounts;
+        let m = &a.market;
+        require!(matches!(m.status, STATUS_UP | STATUS_DOWN | STATUS_HALF), SwingError::NotResolved);
+        require!(a.up_mint.supply == 0 && a.down_mint.supply == 0, SwingError::StillHeld);
+        require!(a.up_escrow.amount == 0 && a.down_escrow.amount == 0 && a.vault.amount <= CLOSE_DUST, SwingError::StillHeld);
+        {
+            let mut data = a.book.try_borrow_mut_data()?;
+            let bk = Book::load(&mut data).map_err(book_err)?;
+            require!(bk.best(Side::Bid).is_none() && bk.best(Side::Ask).is_none(), SwingError::StillHeld);
+        }
+        let tp = &a.token_program;
+        if a.vault.amount > 0 {
+            transfer_market(tp, m, &a.vault, &a.treasury, a.vault.amount)?;
+        }
+        for acct in [&a.vault, &a.up_escrow, &a.down_escrow] {
+            with_market_seeds(m, |seeds| {
+                token::close_account(CpiContext::new_with_signer(
+                    tp.to_account_info(),
+                    token::CloseAccount { account: acct.to_account_info(), destination: a.keeper.to_account_info(), authority: m.to_account_info() },
+                    &[seeds],
+                ))
+            })?;
+        }
+        let book = a.book.to_account_info();
+        let keeper = a.keeper.to_account_info();
+        **keeper.try_borrow_mut_lamports()? += book.lamports();
+        **book.try_borrow_mut_lamports()? = 0;
+        book.realloc(0, false)?;
+        book.assign(&anchor_lang::solana_program::system_program::ID);
+        emit!(WindowClosed { market: m.key() });
         Ok(())
     }
 
@@ -555,10 +582,15 @@ fn prepare(cfg: &SwingConfig, m: &SwingMarket, args: &PlaceOrderArgs, now: i64) 
     Ok(Prepared { side, book_price, tag, lots: args.shares, esc })
 }
 
+/// The relay co-signed this transaction (see `RELAYER`).
+fn relayed(ras: &[AccountInfo]) -> bool {
+    ras.iter().any(|a| a.key == &RELAYER && a.is_signer)
+}
+
 /// The makers' balance accounts, passed as remaining accounts.
 fn load_makers<'info>(ras: &'info [AccountInfo<'info>], market: Pubkey) -> Result<Vec<Account<'info, SwingBalance>>> {
     let mut makers: Vec<Account<'info, SwingBalance>> = Vec::with_capacity(ras.len());
-    for ai in ras.iter() {
+    for ai in ras.iter().filter(|ai| ai.key != &RELAYER) {
         let b: Account<'info, SwingBalance> = Account::try_from(ai)?;
         require_keys_eq!(b.market, market, SwingError::WrongMarket);
         makers.push(b);
@@ -848,11 +880,7 @@ fn refund<'info>(a: &Cancel<'info>, removed: &[Order]) -> Result<()> {
 fn with_market_seeds<R>(m: &SwingMarket, f: impl FnOnce(&[&[u8]]) -> R) -> R {
     let ts = m.start_ts.to_le_bytes();
     let bump = [m.bump];
-    if m.kind == KIND_WORD {
-        f(&[b"word", m.word_hash.as_ref(), &ts, &bump])
-    } else {
-        f(&[b"market", m.feed.as_ref(), &ts, &bump])
-    }
+    f(&[b"market", m.feed.as_ref(), &ts, &bump])
 }
 
 fn transfer_user<'info>(
@@ -1041,7 +1069,7 @@ pub struct PlaceOrderArgs {
 pub struct SwingConfig {
     pub admin: Pubkey,
     pub keeper: Pubkey,
-    /// Resolves word windows (the oracle key).
+    /// The oracle key: it may record a price to beat, as the keeper may.
     pub resolver: Pubkey,
     pub mint: Pubkey,
     pub treasury: Pubkey,
@@ -1057,9 +1085,9 @@ pub struct SwingConfig {
 pub struct SwingMarket {
     pub kind: u8,
     pub feed: Pubkey,
-    pub word_hash: [u8; 32],
-    /// The Mentioned market a word window comes from.
-    pub source_id: [u8; 32],
+    /// Unused (kept for the account's layout).
+    pub reserved_a: [u8; 32],
+    pub reserved_b: [u8; 32],
     pub start_ts: i64,
     pub end_ts: i64,
     pub up_mint: Pubkey,
@@ -1074,7 +1102,10 @@ pub struct SwingMarket {
     pub final_ppm: u32,
     pub final_ts: i64,
     pub status: u8,
-    pub proof_hash: [u8; 32],
+    /// The clock's drift in `beat_ppm` (what `record_beat` added to the start's TWAP). Windows
+    /// recorded before it existed read 0 here: their price to beat was the start.
+    pub drift_ppm: i32,
+    pub reserved_c: [u8; 28],
     pub bump: u8,
 }
 
@@ -1128,30 +1159,6 @@ pub struct CreateMarket<'info> {
     #[account(
         init, payer = keeper, space = 8 + SwingMarket::INIT_SPACE,
         seeds = [b"market", feed.key().as_ref(), &start_ts.to_le_bytes()], bump,
-    )]
-    pub market: Box<Account<'info, SwingMarket>>,
-    #[account(init, payer = keeper, seeds = [b"up", market.key().as_ref()], bump, mint::decimals = 6, mint::authority = market)]
-    pub up_mint: Box<Account<'info, Mint>>,
-    #[account(init, payer = keeper, seeds = [b"down", market.key().as_ref()], bump, mint::decimals = 6, mint::authority = market)]
-    pub down_mint: Box<Account<'info, Mint>>,
-    pub mint: Box<Account<'info, Mint>>,
-    /// CHECK: a zeroed account owned by this program; checked and initialised in the handler.
-    #[account(mut)]
-    pub book: UncheckedAccount<'info>,
-    pub token_program: Program<'info, Token>,
-    pub system_program: Program<'info, System>,
-}
-
-#[derive(Accounts)]
-#[instruction(start_ts: i64, word_hash: [u8; 32])]
-pub struct CreateWordMarket<'info> {
-    #[account(mut)]
-    pub keeper: Signer<'info>,
-    #[account(seeds = [b"config"], bump = config.bump, has_one = keeper, has_one = mint)]
-    pub config: Box<Account<'info, SwingConfig>>,
-    #[account(
-        init, payer = keeper, space = 8 + SwingMarket::INIT_SPACE,
-        seeds = [b"word", word_hash.as_ref(), &start_ts.to_le_bytes()], bump,
     )]
     pub market: Box<Account<'info, SwingMarket>>,
     #[account(init, payer = keeper, seeds = [b"up", market.key().as_ref()], bump, mint::decimals = 6, mint::authority = market)]
@@ -1372,6 +1379,30 @@ pub struct Claim<'info> {
 }
 
 #[derive(Accounts)]
+pub struct CloseWindow<'info> {
+    #[account(mut)]
+    pub keeper: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = keeper, has_one = treasury)]
+    pub config: Box<Account<'info, SwingConfig>>,
+    #[account(mut, close = keeper, has_one = up_mint, has_one = down_mint, has_one = vault, has_one = up_escrow, has_one = down_escrow, has_one = book)]
+    pub market: Box<Account<'info, SwingMarket>>,
+    /// CHECK: the market's book, checked by `has_one`.
+    #[account(mut)]
+    pub book: UncheckedAccount<'info>,
+    pub up_mint: Box<Account<'info, Mint>>,
+    pub down_mint: Box<Account<'info, Mint>>,
+    #[account(mut)]
+    pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub up_escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub down_escrow: Box<Account<'info, TokenAccount>>,
+    #[account(mut)]
+    pub treasury: Box<Account<'info, TokenAccount>>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
 pub struct Record<'info> {
     #[account(mut, has_one = feed)]
     pub market: Box<Account<'info, SwingMarket>>,
@@ -1379,12 +1410,14 @@ pub struct Record<'info> {
 }
 
 #[derive(Accounts)]
-pub struct ResolveWord<'info> {
-    pub resolver: Signer<'info>,
-    #[account(seeds = [b"config"], bump = config.bump, has_one = resolver)]
+pub struct RecordBeat<'info> {
+    /// The keeper or the oracle (`config.resolver`).
+    pub recorder: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)]
     pub config: Box<Account<'info, SwingConfig>>,
-    #[account(mut)]
+    #[account(mut, has_one = feed)]
     pub market: Box<Account<'info, SwingMarket>>,
+    pub feed: Box<Account<'info, Feed>>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1395,9 +1428,12 @@ pub struct MarketCreated {
     pub market: Pubkey,
     pub kind: u8,
     pub feed: Pubkey,
-    pub word_hash: [u8; 32],
     pub start_ts: i64,
     pub end_ts: i64,
+}
+#[event]
+pub struct WindowClosed {
+    pub market: Pubkey,
 }
 #[event]
 pub struct SplitMerged {
@@ -1447,7 +1483,11 @@ pub struct Claimed {
 #[event]
 pub struct BeatRecorded {
     pub market: Pubkey,
+    /// The price to beat: `start_ppm + drift_ppm`.
     pub beat_ppm: u32,
+    /// The Feed's TWAP at the start.
+    pub start_ppm: u32,
+    pub drift_ppm: i32,
     pub ts: i64,
 }
 #[event]
@@ -1528,4 +1568,12 @@ pub enum SwingError {
     WrongAccount,
     #[msg("Orders from a trading account take liquidity only (IOC, FOK or Market)")]
     TakeOnly,
+    #[msg("Orders that can take go through the relay")]
+    NotRelayed,
+    #[msg("Shares, resting orders or money are still in this window")]
+    StillHeld,
+    #[msg("Only the keeper or the oracle records a price to beat")]
+    NotRecorder,
+    #[msg("Too late to record the price to beat")]
+    RecordTooLate,
 }

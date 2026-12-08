@@ -2,7 +2,6 @@
 // a public launch needs a licensed feed. Only titles, sources and links are used.
 
 import type { Headline } from '../model/types'
-import { mentions } from '../model/words'
 import { RateGate, UpstreamError } from '../server/http'
 
 const gate = new RateGate(1_200)
@@ -61,7 +60,11 @@ const newest = (a: Headline, b: Headline) => b.at.localeCompare(a.at)
 
 export interface NewsTeam { names: string[] }
 
-const names = (title: string, t: NewsTeam) => t.names.some((n) => mentions(title, n))
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** The name as a whole word. Unicode edges: \b would miss "Mbappé". */
+export const said = (text: string, name: string) =>
+  !!name.trim() && new RegExp(`(?<![\\p{L}\\p{N}])${esc(name.trim())}(?![\\p{L}\\p{N}])`, 'iu').test(text.replace(/[’‘]/g, "'"))
+const names = (title: string, t: NewsTeam) => t.names.some((n) => said(title, n))
 
 /** Headlines that name either team. Search results that only match in the body are dropped. */
 export async function gameHeadlines(home: NewsTeam, away: NewsTeam, sport: string): Promise<Headline[]> {
@@ -70,10 +73,4 @@ export async function gameHeadlines(home: NewsTeam, away: NewsTeam, sport: strin
   // One that names both is about this game.
   const both = (h: Headline) => Number(names(h.title, home) && names(h.title, away))
   return unique(list.filter((h) => !JUNK.test(h.title))).sort((a, b) => both(b) - both(a) || newest(a, b)).slice(0, 20).sort(newest)
-}
-
-/** Headlines whose title has the word and, unless the word is one of their players, a team. */
-export async function wordHeadlines(word: string, home: NewsTeam, away: NewsTeam, isPlayer: boolean): Promise<Headline[]> {
-  const list = await search(`"${word}" ("${away.names[0]}" OR "${home.names[0]}") when:3d`)
-  return unique(list.filter((h) => !JUNK.test(h.title) && mentions(h.title, word) && (isPlayer || names(h.title, home) || names(h.title, away)))).sort(newest)
 }

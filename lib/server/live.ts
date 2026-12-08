@@ -5,29 +5,26 @@
 import { z } from 'zod'
 import overridesJson from '../../config/match-overrides.json'
 import type {
-  FeedEvent, Game, LeagueId, Market, Records, SourceStatus, Team, TranscriptLine, UnifiedPosition, Venue, WordState,
+  FeedEvent, Game, LeagueId, Market, Records, SourceStatus, Team, UnifiedPosition, Venue,
 } from '../model/types'
 import { emptyRecords } from '../model/types'
 import { winnerOdds } from '../model/odds'
-import { displayWord, msToClock, shortWallet } from '../model/format'
 import { exposure } from '../model/exposure'
 import { SeriesBuf } from '../model/series'
+import { shortWallet } from '../model/format'
 import { etDate, findGame, gameId, parseKalshiTicker, parseTitle } from '../matching/match'
 import { homeFirst, LEAGUES } from '../matching/teams'
 import { gameFor, tokenFor } from '../matching/listed'
-import { MarketStatus, type UsdcMarketAccount } from '../amm/sdk'
-import { estimateSellReturn, impliedYesPrice, redeemPayoutBaseUnits } from '../amm/math'
-import { USDC } from '../amm/config'
 import * as jup from '../adapters/jupiter'
 import * as kalshi from '../adapters/kalshi'
 import * as world from '../adapters/world'
-import * as mentioned from '../adapters/mentioned'
 import * as espn from '../adapters/espn'
 import * as news from '../adapters/news'
 import { fetchHistory } from '../adapters/polymarket'
 import { GameExtras } from './extras'
 import { GoalWatch, SOURCE_LABEL, type GoalTarget, type ScoreSeen } from './goals'
 import { env } from './env'
+import { demoEvents, demoGame, demoHistory, demoMarkets, demoSchema, type Demo, type DemoControl } from './demo'
 
 const overrides = z.record(z.string(), z.string()).parse(overridesJson)
 
@@ -39,7 +36,6 @@ const GAME_MAX_MS = 5 * 3600 * SEC
 const MAX_MARKETS_PER_VENUE = 60
 const MAX_FOCUS = 20
 const MAX_WALLETS = 25
-const DUST = 10_000n
 /** World lists a game about eight days ahead; anything older is for an earlier one. */
 const WORLD_LISTED_MS = 9 * 24 * 3600 * SEC
 /** Fills read per refresh of a game, so the public RPC is never swamped. */
@@ -49,9 +45,6 @@ const MAX_FILLS = 6
 /** Price lines per game whose history is fetched from Polymarket. */
 const MAX_HISTORY = 12
 const HISTORY_S = 30 * 3600
-const CHAT_KEPT = 30
-const WORDS_AHEAD_MS = 4 * 24 * 3600 * SEC
-const MAX_SLATE_WORDS = 6
 
 /** Runs `fn` on an interval while at least one holder wants it. */
 class Loop {
@@ -115,24 +108,14 @@ interface Focus {
   tokens: Map<string, string>
   historyAt: Map<string, number>
   detailAt: number
-  squads: { side: 'home' | 'away'; players: espn.Player[] }[] | null
+  /** The demo game's price lines are filled in from its script once, on first sight. */
+  demoFilled?: boolean
   release: (() => void)[]
-}
-
-interface Feed {
-  refs: number
-  abort: AbortController
-  snapshot: Extract<mentioned.FeedMessage, { type: 'snapshot' }> | null
-  lines: { id: number; text: string; startMs: number }[]
 }
 
 interface Wallet {
   refs: number
-  session: string | null
-  mentioned: mentioned.MentionedPosition[] | null
   jupiter: jup.JupPosition[] | null
-  majority: { marketId: string; p: mentioned.MajorityPosition }[]
-  free: mentioned.FreePosition[]
   world: UnifiedPosition[] | null
   worldOther: number
   /** Profit over time per game, while somebody is watching. */
@@ -146,33 +129,30 @@ export class LiveHub {
   version = 0
   private jupGames = new Map<LeagueId, jup.JupGame[]>()
   private kalshiGames = new Map<LeagueId, kalshi.KalshiGame[]>()
-  private summaries: mentioned.MentionedSummary[] = []
-  private majority: mentioned.MajoritySummary[] = []
-  private free: mentioned.FreeSummary[] = []
-  /** `maj:<id>` / `free:<id>` -> game id */
-  private otherGame = new Map<string, string>()
   private worldMarkets: world.WorldMarket[] = []
   private worldByMint = new Map<string, world.WorldMarket>()
   private worldMints = new Set<string>()
-  private accounts = new Map<string, UsdcMarketAccount>()
-  private proofs = new Map<string, mentioned.MentionedProof[]>()
-  private proofsAt = new Map<string, number>()
   private scores = new Map<string, jup.JupScore>()
   private games = new Map<string, Game>()
   private espnGames = new Map<string, espn.EspnGame>()
   private boardAt = new Map<string, number>()
   /** Scores and results across the slate, for the front page. */
   private slateEvents: FeedEvent[] = []
-  private marketGame = new Map<string, string>()
   private focus = new Map<string, Focus>()
-  private feeds = new Map<string, Feed>()
   private wallets = new Map<string, Wallet>()
   private sources = new Map<string, SourceStatus>()
   private slate: Loop[]
   /** The fast goal path (goals.ts): on only where asked for (the bot), so the app doesn't double every request. */
   readonly goals: GoalWatch | null
 
-  constructor(opts: { goals?: boolean } = {}) {
+  /** The demo game (demo.ts): the bot owns it (`demo` below); the app reads it from the bot (BOT_URL). */
+  private demoControl: DemoControl | null
+  private demoState: Demo | null = null
+  private demoRetryAt = 0
+  private demoFailedSince = 0
+
+  constructor(opts: { goals?: boolean; demo?: DemoControl } = {}) {
+    this.demoControl = opts.demo ?? null
     this.goals = opts.goals ? new GoalWatch(() => this.goalTargets()) : null
     this.goals?.onScore((s) => this.scored(s))
     this.slate = [
@@ -181,18 +161,15 @@ export class LiveHub {
       new Loop(() => this.pollScores(), 10 * SEC),
       new Loop(() => this.pollBoards(), 10 * SEC),
     ]
-    if (env.showMentioned) {
-      this.slate.push(new Loop(() => this.pollMentionedList(), 10 * SEC), new Loop(() => this.pollMentionedOther(), 20 * SEC))
-      this.source('mentioned', 'Mentioned markets', 'loading')
-    }
     if (env.showKalshi) this.slate.push(new Loop(() => this.pollKalshiGames(), 30 * SEC))
+    // The demo game's clock and score move every second, on the slate too (the /demo-market page).
+    this.slate.push(new Loop(() => this.pollDemo(), SEC))
     this.source('polymarket', 'Polymarket markets', 'loading')
     this.source('world', 'World markets', 'loading', 'Reading World from Solana. The first load takes about 30 seconds')
     if (env.showKalshi) this.source('kalshi', 'Kalshi markets', 'loading')
     this.source('scores', 'Scores', 'loading')
     if (env.showEspn) this.source('espn', 'Plays, injuries and TV (ESPN)', 'loading')
     if (env.showNews) this.source('news', 'Headlines (Google News)', 'off', 'Starts on a game page')
-    if (env.mentionedKey && env.showMentioned) this.source('feed', 'Live transcript', 'off', 'Starts when a market is being transcribed')
   }
 
   private source(id: string, label: string, state: SourceStatus['state'], detail?: string) {
@@ -220,18 +197,6 @@ export class LiveHub {
 
   private pollKalshiGames = () => this.track(this.sources, 'kalshi', 'Kalshi markets', async () => {
     for (const league of env.leagues) this.kalshiGames.set(league, await kalshi.fetchLeagueGames(league))
-    this.rebuild()
-  })
-
-  private pollMentionedList = () => this.track(this.sources, 'mentioned', 'Mentioned markets', async () => {
-    this.summaries = await mentioned.fetchMarkets()
-    this.rebuild()
-  })
-
-  private pollMentionedOther = () => this.track(this.sources, 'mentioned-other', 'Mentioned most-said and free markets', async () => {
-    const [majority, free] = await Promise.all([mentioned.fetchMajority(), mentioned.fetchFree()])
-    this.majority = majority
-    this.free = free
     this.rebuild()
   })
 
@@ -307,7 +272,7 @@ export class LiveHub {
     const out: GoalTarget[] = []
     for (const [id, f] of this.focus) {
       const g = this.games.get(id)
-      if (!g || g.status === 'final') continue
+      if (!g || g.status === 'final' || g.demo) continue
       if (g.status !== 'live' && Date.parse(g.startsAt) - now > 15 * 60 * SEC) continue
       const tokens = f.polymarket.flatMap((m) => m.kind === 'winner' && (m.pick === 'home' || m.pick === 'away' || m.pick === 'draw') && f.tokens.get(m.id)
         ? [{ pick: m.pick, token: f.tokens.get(m.id)! }] : [])
@@ -332,10 +297,11 @@ export class LiveHub {
   }
 
   /** A pretend goal for a timing drill: as if a source had just shown it. */
-  drillGoal(gameId: string, side: 'home' | 'away'): ScoreSeen | null {
+  /** `base`: the score already on chain, which earlier drills may have moved past the real one. */
+  drillGoal(gameId: string, side: 'home' | 'away', base?: { home: number; away: number }): ScoreSeen | null {
     if (!this.goals || !this.focus.has(gameId)) return null
-    const was = this.goals.score(gameId) ?? { home: 0, away: 0 }
-    if (!this.goals.score(gameId)) this.goals.seen(gameId, 0, 0, 'drill')
+    this.goals.prime(gameId, base?.home ?? 0, base?.away ?? 0)
+    const was = this.goals.score(gameId)!
     return this.goals.seen(gameId, was.home + (side === 'home' ? 1 : 0), was.away + (side === 'away' ? 1 : 0), 'drill')
   }
 
@@ -379,14 +345,13 @@ export class LiveHub {
   private rebuild() {
     const now = Date.now()
     const games = new Map<string, Game>()
-    this.marketGame.clear()
 
     for (const list of this.jupGames.values()) {
       for (const j of list) {
         const id = gameId(j.league, j.startsAt, j.away, j.home)
         const g = games.get(id) ?? {
           id, league: j.league, away: j.away, home: j.home, startsAt: j.startsAt, status: 'scheduled' as const,
-          externalIds: { jupiterEventIds: [], mentionedMarketIds: [] },
+          externalIds: { jupiterEventIds: [] },
         }
         g.externalIds.jupiterEventIds.push(j.eventId)
         games.set(id, g)
@@ -404,7 +369,7 @@ export class LiveHub {
           const id = `${k.ref.league}-${k.ref.date}-${k.ref.away.code}-${k.ref.home.code}`
           g = {
             id, league: k.ref.league, away: k.ref.away, home: k.ref.home, startsAt: k.startsAtApprox, startApprox: true,
-            status: 'scheduled', externalIds: { jupiterEventIds: [], mentionedMarketIds: [] },
+            status: 'scheduled', externalIds: { jupiterEventIds: [] },
           }
           games.set(id, g)
         }
@@ -413,52 +378,6 @@ export class LiveHub {
         const odds = winnerOdds(k.markets.map((m) => kalshi.toMarket(m, g)))
         if (odds) g.odds = { ...g.odds, kalshi: odds }
       }
-    }
-
-    const place = (key: string, m: { title: string; category?: string | null; startsAt: string | null; open: boolean }): Game | null => {
-      const forced = overrides[key]
-      if (forced) return games.get(forced) ?? null
-      if (!m.startsAt) return null
-      // The category names the league; without one, only a title that fits exactly one league counts.
-      const own = LEAGUES.find((l) => l === m.category || (l === 'epl' && m.category === 'football'))
-      const fits = (own ? [own] : LEAGUES)
-        .filter((l) => env.leagues.includes(l))
-        .flatMap((league) => {
-          const teams = parseTitle(league, m.title)
-          return teams ? [{ league, teams }] : []
-        })
-      if (fits.length !== 1) return null
-      const { league, teams } = fits[0]!
-      const found = findGame(games.values(), { league, teams, startsAt: m.startsAt })
-      // Mentioned can list a game before the others do. "A @ B" and soccer's "A vs B" say who hosts.
-      if (found || !m.open || !(m.title.includes('@') || homeFirst(league))) return found
-      const [away, home] = homeFirst(league) ? [teams[1], teams[0]] : teams
-      const id = gameId(league, m.startsAt, away, home)
-      const g = games.get(id) ?? {
-        id, league, away, home, startsAt: m.startsAt, status: 'scheduled' as const,
-        externalIds: { jupiterEventIds: [], mentionedMarketIds: [] },
-      }
-      games.set(id, g)
-      return g
-    }
-    const unix = (v: string | null | undefined) => (Number(v) > 0 ? new Date(Number(v) * 1000).toISOString() : null)
-
-    for (const s of this.summaries) {
-      const g = place(`mentioned:${s.marketId}`, {
-        title: s.title, category: s.category, startsAt: s.eventStartTime ?? unix(s.locksAt), open: s.status !== MarketStatus.Resolved,
-      })
-      if (!g) continue
-      g.externalIds.mentionedMarketIds.push(s.marketId)
-      this.marketGame.set(s.marketId, g.id)
-    }
-    this.otherGame.clear()
-    for (const m of this.majority) {
-      const g = place(`maj:${m.marketId}`, { title: m.title, category: m.category, startsAt: m.eventStartTime ?? unix(m.lockTs), open: m.status === 0 })
-      if (g) this.otherGame.set(`maj:${m.marketId}`, g.id)
-    }
-    for (const m of this.free) {
-      const g = place(`free:${m.id}`, { title: m.title, category: m.category, startsAt: m.event_start_time ?? m.lock_time ?? null, open: m.status === 'open' })
-      if (g) this.otherGame.set(`free:${m.id}`, g.id)
     }
 
     for (const [id, g] of games) {
@@ -485,20 +404,69 @@ export class LiveHub {
       const old = this.games.get(id)
       if (!games.has(id) && old) games.set(id, old)
     }
-    const withOther = new Set(this.otherGame.values())
     const worldTeams = new Set(this.worldMarkets.flatMap((m) => m.name.kind === 'total'
       ? [`${m.name.league}:${m.name.away.code}@${m.name.home.code}`] : [`${m.name.league}:${m.name.team.code}`]))
     for (const g of games.values()) {
       const on: Venue[] = []
-      if (g.externalIds.mentionedMarketIds.length || withOther.has(g.id)) on.push('mentioned')
       if (worldTeams.has(`${g.league}:${g.away.code}@${g.home.code}`) || worldTeams.has(`${g.league}:${g.home.code}`) || worldTeams.has(`${g.league}:${g.away.code}`)) on.push('world')
       if (g.externalIds.jupiterEventIds.length) on.push('polymarket')
       if (g.externalIds.kalshiSuffix) on.push('kalshi')
       g.venues = on
     }
     this.games = games
-    this.syncFeeds()
+    this.showDemo()
     this.version++
+  }
+
+  /** The demo game as it stands: the bot's own, or the bot's as last read. */
+  demo(): Demo | null { return this.demoControl ? this.demoControl.state : this.demoState }
+
+  private isDemo(id: string) { return this.demo()?.id === id || this.games.get(id)?.demo === true }
+
+  /** The app reads the demo from the bot every second; a bot that doesn't answer is asked again in 10 s. */
+  private pollDemo = async () => {
+    if (!this.demoControl && Date.now() >= this.demoRetryAt) {
+      try {
+        const url = process.env.BOT_URL ?? 'http://127.0.0.1:3101'
+        const key = process.env.DEMO_KEY
+        const r = await fetch(`${url}/demo`, { headers: key ? { 'x-demo-key': key } : {}, signal: AbortSignal.timeout(1_500), cache: 'no-store' })
+        if (!r.ok) throw new Error(String(r.status))
+        this.demoState = z.object({ state: demoSchema.nullable() }).parse(await r.json()).state
+        this.demoFailedSince = 0
+      } catch {
+        this.demoRetryAt = Date.now() + 10_000
+        this.demoFailedSince ||= Date.now()
+        // No bot for a minute: no demo (its markets couldn't trade anyway).
+        if (Date.now() - this.demoFailedSince > 60_000 && this.demoState) { this.games.delete(this.demoState.id); this.demoState = null }
+      }
+    }
+    if (this.showDemo()) this.version++
+  }
+
+  /** Read the bot again now (after a button). */
+  async pokeDemo() { this.demoRetryAt = 0; await this.pollDemo() }
+
+  /** The demo game on the slate, and its venues, score and plays on its page when watched. */
+  private showDemo(now = Date.now()): boolean {
+    const d = this.demo()
+    if (!d) return false
+    const g = demoGame(d, now)
+    this.games.set(d.id, g)
+    const f = this.focus.get(d.id)
+    if (!f) return true
+    if (!f.demoFilled) {
+      f.demoFilled = true
+      for (const [mid, pts] of demoHistory(d, now)) f.extras.backfill(mid, g, pts)
+    }
+    const markets = demoMarkets(d, now)
+    f.polymarket = markets.filter((m) => m.venue === 'polymarket')
+    f.kalshi = markets.filter((m) => m.venue === 'kalshi')
+    f.world = markets.filter((m) => m.venue === 'world')
+    this.observe(g, f, markets)
+    for (const e of demoEvents(d, now)) f.extras.add(e)
+    // In the bot, a new score goes down the fast path, as a scoreboard's would (the first call is the baseline).
+    if (g.score && g.status !== 'scheduled') this.goals?.seen(d.id, g.score.home, g.score.away, 'demo')
+    return true
   }
 
   // ── One game ───────────────────────────────────────────
@@ -509,20 +477,18 @@ export class LiveHub {
       if (this.focus.size >= MAX_FOCUS) return () => undefined
       const focus: Focus = {
         refs: 0, polymarket: [], kalshi: [], world: [], worldLoop: null, extras: new GameExtras(id),
-        tokens: new Map(), historyAt: new Map(), detailAt: 0, squads: null, release: [],
+        tokens: new Map(), historyAt: new Map(), detailAt: 0, release: [],
       }
-      focus.worldLoop = new Loop(() => this.pollFocusWorld(id, focus), 45 * SEC)
+      // The demo game has no venues to read: showDemo fills its page, and these stand down.
+      const real = (fn: (id: string, f: Focus) => Promise<unknown>) => async () => { if (!this.isDemo(id)) await fn(id, focus) }
+      focus.worldLoop = new Loop(real(this.pollFocusWorld), 45 * SEC)
       const loops = [
-        new Loop(() => this.pollFocusPolymarket(id, focus), 10 * SEC),
+        new Loop(real(this.pollFocusPolymarket), 10 * SEC),
         focus.worldLoop,
-        new Loop(() => this.pollFocusDetail(id, focus), 8 * SEC),
-        new Loop(() => this.pollFocusHistory(id, focus), 30 * SEC),
-        new Loop(() => this.pollFocusNews(id, focus), 300 * SEC),
-        ...(env.showKalshi ? [new Loop(() => this.pollFocusKalshi(id, focus), 8 * SEC)] : []),
-        ...(env.showMentioned ? [
-          new Loop(() => this.pollFocusMentioned(id, focus), 3 * SEC),
-          new Loop(() => this.pollFocusSocial(id, focus), 12 * SEC),
-        ] : []),
+        new Loop(real(this.pollFocusDetail), 8 * SEC),
+        new Loop(real(this.pollFocusHistory), 30 * SEC),
+        new Loop(real(this.pollFocusNews), 300 * SEC),
+        ...(env.showKalshi ? [new Loop(real(this.pollFocusKalshi), 8 * SEC)] : []),
       ]
       focus.release = loops.map((l) => l.acquire())
       this.focus.set(id, focus)
@@ -530,7 +496,6 @@ export class LiveHub {
     }
     f.refs++
     this.goals?.start()
-    this.syncFeeds()
     const held = f
     let released = false
     return () => {
@@ -541,8 +506,7 @@ export class LiveHub {
         if (held.refs > 0 || this.focus.get(id) !== held) return
         held.release.forEach((r) => r())
         this.focus.delete(id)
-        this.syncFeeds()
-      }, LINGER_MS)
+          }, LINGER_MS)
     }
   }
 
@@ -559,7 +523,7 @@ export class LiveHub {
           if (token) f.tokens.set(row.id, token)
         }
       }
-      f.polymarket = out
+      f.polymarket = stamp(out)
       this.observe(g, f, out)
     })
   }
@@ -569,7 +533,7 @@ export class LiveHub {
     const suffix = g?.externalIds.kalshiSuffix
     if (!g || !suffix) return
     await this.track(this.sources, 'kalshi', 'Kalshi markets', async () => {
-      f.kalshi = (await kalshi.fetchGameMarkets(g.league, suffix)).map((m) => kalshi.toMarket(m, g))
+      f.kalshi = stamp((await kalshi.fetchGameMarkets(g.league, suffix)).map((m) => kalshi.toMarket(m, g)))
       this.observe(g, f, f.kalshi)
     })
   }
@@ -672,7 +636,7 @@ export class LiveHub {
     })
   }
 
-  /** Lines drawn for everyone on a game: the result, the words, and the busiest lines. */
+  /** Lines drawn for everyone on a game: the result and the busiest lines. */
   private charted(f: Focus): Set<string> {
     const keys = new Set<string>([`win:${f.extras.gameId}`])
     const busy = f.polymarket.filter((m) => m.status === 'open' && (m.kind === 'spread' || m.kind === 'total') && m.pick !== 'under')
@@ -695,14 +659,7 @@ export class LiveHub {
   private observe(g: Game, f: Focus, markets: Market[]) {
     const keys = this.charted(f), held = this.heldIds()
     f.extras.onStart(g)
-    for (const m of markets) f.extras.observe(m, g, keys.has(m.id) || held.has(m.id) || (m.venue === 'mentioned' && m.product === 'yesno'))
-  }
-
-  private wordMarkets(g: Game): Market[] {
-    const out = emptyRecords()
-    this.addOther(out, g)
-    for (const id of g.externalIds.mentionedMarketIds) this.addWords(out, g, id)
-    return Object.values(out.markets)
+    for (const m of markets) f.extras.observe(m, g, keys.has(m.id) || held.has(m.id))
   }
 
   /** Plays, injuries, form and the sportsbook line. */
@@ -722,7 +679,7 @@ export class LiveHub {
     })
   }
 
-  /** Where each price came from: Polymarket's own history, and Mentioned's trades. */
+  /** Where each price came from: Polymarket's own history. */
   private pollFocusHistory = async (id: string, f: Focus) => {
     const g = this.games.get(id)
     if (!g) return
@@ -749,180 +706,29 @@ export class LiveHub {
       }
       this.version++
     }
-    for (const marketId of g.externalIds.mentionedMarketIds) {
-      if (f.historyAt.has(`m:${marketId}`)) continue
-      f.historyAt.set(`m:${marketId}`, now)
-      try {
-        for (const w of await mentioned.fetchChart(marketId)) {
-          f.extras.backfill(`mentioned:${marketId}:${w.wordIndex}`, g, w.history.map((h): [number, number] => [h.t, h.p]))
-        }
-      } catch { f.historyAt.delete(`m:${marketId}`) }
-      this.version++
-    }
   }
 
-  /** Who is trading, and the game chat. Names are the ones Mentioned shows publicly. */
-  private pollFocusSocial = async (id: string, f: Focus) => {
-    const g = this.games.get(id)
-    if (!g) return
-    const who = (name: string | null | undefined, wallet: string) => name || shortWallet(wallet)
-    const chats: mentioned.Chat[] = []
-    await this.track(this.sources, 'social', 'Mentioned trades and chat', async () => {
-      for (const marketId of g.externalIds.mentionedMarketIds) {
-        const summary = this.summaries.find((s) => s.marketId === marketId)
-        const acct = this.accounts.get(marketId)
-        for (const t of await mentioned.fetchTrades(marketId)) {
-          const word = acct?.words[t.wordIndex]?.label ?? summary?.words[t.wordIndex]?.label
-          if (!word) continue
-          f.extras.add({
-            id: `trade:${t.signature}:${t.wordIndex}`, at: new Date(t.blockTime).toISOString(), kind: 'trade', source: 'mentioned',
-            title: `${who(t.username, t.trader)} ${t.isBuy ? 'bought' : 'sold'} ${t.direction === 'YES' ? 'Yes' : 'No'} on “${displayWord(word)}”`,
-            amount: t.cost / USDC, marketIds: [`mentioned:${marketId}:${t.wordIndex}`], to: t.impliedPrice,
-          })
-        }
-        chats.push(...await mentioned.fetchChat(`paid_${marketId}`))
-      }
-      for (const m of this.majority) {
-        if (this.otherGame.get(`maj:${m.marketId}`) !== id) continue
-        for (const b of await mentioned.fetchPicks(m.marketId)) {
-          const w = m.words.find((x) => x.word === b.word)
-          f.extras.add({
-            id: `trade:${b.signature}:${b.word}`, at: new Date(b.blockTime).toISOString(), kind: 'trade', source: 'mentioned',
-            title: `${who(b.username, b.owner)} picked “${displayWord(b.word ?? 'a word')}” as most said`, amount: b.cost / USDC,
-            marketIds: w ? [`mentioned:maj:${m.marketId}:${w.wordHash}`] : undefined,
-          })
-        }
-        chats.push(...await mentioned.fetchChat(`paidmaj_${m.marketId}`))
-      }
-      for (const m of this.free) {
-        if (this.otherGame.get(`free:${m.id}`) !== id) continue
-        for (const t of await mentioned.fetchFreeTrades(m.id)) {
-          const w = m.words_prices?.find((x) => x.word === t.word)
-          f.extras.add({
-            id: `trade:free:${t.id}`, at: new Date(t.created_at).toISOString(), kind: 'trade', source: 'mentioned', tokens: true,
-            title: `${who(t.username, t.wallet)} ${t.action === 'buy' ? 'bought' : 'sold'} ${t.side === 'YES' ? 'Yes' : 'No'} on “${displayWord(t.word)}”`,
-            amount: t.cost, marketIds: w ? [`mentioned:free:${m.id}:${w.word_id}`] : undefined,
-          })
-        }
-        chats.push(...await mentioned.fetchChat(`custom_${m.id}`))
-      }
-      f.extras.chat = chats.sort((a, b) => a.id - b.id).slice(-CHAT_KEPT).map((c) => ({
-        id: `chat:${c.id}`, gameId: id, name: who(c.username, c.wallet), text: c.message, at: new Date(c.created_at).toISOString(),
-      }))
-    })
-  }
-
-  /** Headlines for the game and each word, squads, and how words fared before. */
+  /** Headlines for the game. */
   private pollFocusNews = async (id: string, f: Focus) => {
     const g = this.games.get(id)
-    if (!g) return
-    const words = this.wordMarkets(g)
-    const yesno = words.filter((m) => m.product === 'yesno' || m.product === 'free-yesno')
-    const e = this.espnOf(g)
-    if (env.showEspn && e && !f.squads) {
-      f.squads = await Promise.all([
-        espn.fetchRoster(g.league, e.homeId).then((players) => ({ side: 'home' as const, players })),
-        espn.fetchRoster(g.league, e.awayId).then((players) => ({ side: 'away' as const, players })),
-      ]).catch(() => null)
-    }
-    const labels = [...new Set(yesno.map((m) => m.title))]
-    const past = labels.length ? await mentioned.fetchWordHistory(labels).catch(() => null) : null
-    const resolved = this.summaries.filter((s) => s.status === MarketStatus.Resolved
-      && (s.category === g.league || (g.league === 'epl' && s.category === 'football')))
-    const outcomes = resolved.flatMap((s) => s.words.map((w) => w.outcome)).filter((o) => o !== null)
-    // One market says nothing about the next.
-    const rate = resolved.length > 1 && outcomes.length ? { said: outcomes.filter(Boolean).length, total: outcomes.length, markets: resolved.length } : undefined
-    const injured = (name: string, side: 'home' | 'away') => f.extras.detail?.injuries.find((i) => i.side === side && i.name === name)?.status ?? null
-    for (const m of yesno) {
-      const had = f.extras.intel.get(m.id)
-      const hit = f.squads ? espn.findPlayer(m.title, f.squads) : null
-      f.extras.intel.set(m.id, {
-        id: m.id, gameId: id, label: m.title, headlines: had?.headlines ?? [], rate,
-        player: hit ? { name: hit.name, team: g[hit.side].name, status: injured(hit.name, hit.side) } : undefined,
-        past: past?.[m.title.trim().toLowerCase()],
-      })
-    }
-    this.version++
-    if (!env.showNews) return
+    if (!g || !env.showNews) return
     await this.track(this.sources, 'news', 'Headlines (Google News)', async () => {
       const sport = { nfl: 'NFL', nba: 'NBA', nhl: 'NHL', epl: 'Premier League' }[g.league]
       const team = (t: Team) => ({ names: [...new Set(g.league === 'epl' ? [t.name, t.short] : [t.short, t.name])] })
-      f.extras.setHeadlines(await news.gameHeadlines(team(g.home), team(g.away), sport), yesno)
+      f.extras.setHeadlines(await news.gameHeadlines(team(g.home), team(g.away), sport))
       this.version++
-      for (const label of labels.slice(0, 12)) {
-        const rows = yesno.filter((m) => m.title === label)
-        const player = f.extras.intel.get(rows[0]!.id)?.player
-        const list = (await news.wordHeadlines(label, team(g.home), team(g.away), !!player)).slice(0, 6)
-        for (const m of rows) {
-          const i = f.extras.intel.get(m.id)
-          if (i) f.extras.intel.set(m.id, { ...i, headlines: list })
-        }
-        for (const h of list.slice(0, 2)) f.extras.addNews(h, yesno)
-        this.version++
-      }
       return `${f.extras.news.length} headlines on this game`
     })
   }
 
-  private pollFocusMentioned = async (id: string, f: Focus) => {
-    const g = this.games.get(id)
-    if (!g?.externalIds.mentionedMarketIds.length) return
-    await this.track(this.sources, 'mentioned', 'Mentioned markets', async () => {
-      for (const marketId of g.externalIds.mentionedMarketIds) {
-        const account = await mentioned.fetchMarketAccount(marketId)
-        if (!account) continue
-        this.accounts.set(marketId, account)
-        const resolved = account.words.some((w) => w.outcome !== null)
-        if (resolved && Date.now() - (this.proofsAt.get(marketId) ?? 0) > 30 * SEC) {
-          this.proofsAt.set(marketId, Date.now())
-          this.proofs.set(marketId, await mentioned.fetchProofs(marketId))
-        }
-        const out = emptyRecords()
-        this.addWords(out, g, marketId)
-        this.observe(g, f, Object.values(out.markets))
-        for (const w of Object.values(out.words)) f.extras.seeWord(w, g)
-      }
-    })
-  }
-
-  /** Follow the lock stream of every Mentioned market on a watched, unfinished game. */
-  private syncFeeds() {
-    if (!env.mentionedKey) return
-    const want = new Set<string>()
-    for (const id of this.focus.keys()) {
-      const g = this.games.get(id)
-      if (g && g.status !== 'final') for (const m of g.externalIds.mentionedMarketIds) want.add(m)
-    }
-    for (const [marketId, feed] of this.feeds) {
-      if (!want.has(marketId)) { feed.abort.abort(); this.feeds.delete(marketId) }
-    }
-    for (const marketId of want) {
-      if (this.feeds.has(marketId)) continue
-      const feed: Feed = { refs: 1, abort: new AbortController(), snapshot: null, lines: [] }
-      this.feeds.set(marketId, feed)
-      void mentioned.followFeed(marketId, feed.abort.signal, (m) => {
-        if (m.type === 'snapshot') {
-          feed.snapshot = m
-          feed.lines = m.lines
-        } else if (!feed.lines.some((l) => l.id === m.id)) {
-          feed.lines = [...feed.lines, m].slice(-30)
-        }
-        this.version++
-      }, (state, detail) => {
-        if (feed.abort.signal.aborted) return
-        this.source('feed', 'Live transcript', state, detail)
-      })
-    }
-  }
-
   // ── One wallet ─────────────────────────────────────────
 
-  watchWallet(address: string, session: string | null): () => void {
+  watchWallet(address: string): () => void {
     let w = this.wallets.get(address)
     if (!w) {
       if (this.wallets.size >= MAX_WALLETS) return () => undefined
       const wallet: Wallet = {
-        refs: 0, session: null, mentioned: null, majority: [], free: [], jupiter: null, world: null, worldOther: 0, pnl: new Map(),
+        refs: 0, jupiter: null, world: null, worldOther: 0, pnl: new Map(),
         loops: [], release: [], sources: new Map(),
       }
       wallet.loops = [
@@ -931,20 +737,6 @@ export class LiveHub {
           const hidden = wallet.jupiter.filter((p) => !venueOf(p.marketId) || !this.showJup(p)).length
           return hidden ? `${hidden} not on sports, left out` : undefined
         }), 10 * SEC),
-        ...(env.showMentioned ? [
-          new Loop(() => this.track(wallet.sources, 'pos-mentioned', 'Mentioned positions', async () => {
-            wallet.mentioned = await mentioned.fetchPositions(address, wallet.session)
-          }), 6 * SEC),
-          new Loop(() => this.track(wallet.sources, 'pos-mentioned-other', 'Mentioned most-said and free positions', async () => {
-            const ids = [...this.otherGame.keys()].filter((k) => k.startsWith('maj:')).map((k) => k.slice(4))
-            const [free, ...maj] = await Promise.all([
-              mentioned.fetchFreePositions(address),
-              ...ids.map(async (id) => (await mentioned.fetchMajorityPositions(id, address)).map((p) => ({ marketId: id, p }))),
-            ])
-            wallet.free = free
-            wallet.majority = maj.flat()
-          }), 20 * SEC),
-        ] : []),
         // Last, so a fresh catalog can poke it.
         new Loop(() => this.track(wallet.sources, 'pos-world', 'World positions', () => this.pollWorldPositions(address, wallet)), 30 * SEC),
       ]
@@ -954,7 +746,6 @@ export class LiveHub {
       w = wallet
     }
     w.refs++
-    if (session) w.session = session
     const held = w
     let released = false
     return () => {
@@ -1067,14 +858,6 @@ export class LiveHub {
     const g = gameIdWanted ? this.games.get(gameIdWanted) : undefined
     if (!g) {
       for (const e of this.slateEvents) if (this.games.has(e.gameId)) out.events[e.id] = e
-      // The front page shows the next few games' words; everything else waits for the game page.
-      const soon = [...this.games.values()]
-        .filter((x) => x.status !== 'final' && x.venues?.includes('mentioned') && Date.parse(x.startsAt) < Date.now() + WORDS_AHEAD_MS)
-        .sort((a, b) => a.startsAt.localeCompare(b.startsAt)).slice(0, MAX_SLATE_WORDS)
-      for (const x of soon) {
-        this.addOther(out, x)
-        for (const marketId of x.externalIds.mentionedMarketIds) this.addWords(out, x, marketId)
-      }
     }
     if (g) {
       const f = this.focus.get(g.id)
@@ -1082,8 +865,6 @@ export class LiveHub {
       for (const m of topMarkets(f?.polymarket ?? [], heldIds)) out.markets[m.id] = m
       for (const m of topMarkets(f?.kalshi ?? [], heldIds)) out.markets[m.id] = m
       for (const m of f?.world ?? []) out.markets[m.id] = m
-      this.addOther(out, g)
-      for (const marketId of g.externalIds.mentionedMarketIds) this.addWords(out, g, marketId)
       if (f) {
         for (const [id, m] of Object.entries(out.markets)) {
           const base = f.extras.base(id)
@@ -1091,7 +872,6 @@ export class LiveHub {
         }
         const keys = this.charted(f)
         for (const id of heldIds) keys.add(id)
-        for (const m of Object.values(out.markets)) if (m.product === 'yesno') keys.add(m.id)
         f.extras.write(out, keys)
       }
       for (const part of held?.pnl.get(g.id)?.parts() ?? []) out.series[part.id] = part
@@ -1099,174 +879,18 @@ export class LiveHub {
     return out
   }
 
-  /** Mentioned's other products on this game: read here, played on Mentioned. */
-  private addOther(out: Records, g: Game) {
-    for (const m of this.majority) {
-      if (this.otherGame.get(`maj:${m.marketId}`) !== g.id) continue
-      const url = mentioned.majorityUrl(m)
-      for (const w of m.words) {
-        const id = `mentioned:maj:${m.marketId}:${w.wordHash}`
-        out.markets[id] = {
-          id, venue: 'mentioned', gameId: g.id, kind: 'word', product: 'most', title: w.word ?? 'Unnamed word',
-          yesPrice: w.oddsPct / 100, noPrice: null, priceBasis: 'share-of-picks',
-          volume: (w.units * Number(m.unitPrice)) / USDC,
-          status: m.status === 0 ? (m.lockTs && Number(m.lockTs) * 1000 <= Date.now() ? 'closed' : 'open') : 'resolved',
-          outcome: null, url,
-        }
-      }
-    }
-    for (const m of this.free) {
-      if (this.otherGame.get(`free:${m.id}`) !== g.id) continue
-      const most = m.market_type === 'majority'
-      const open = m.status === 'open' && !(m.lock_time && Date.parse(m.lock_time) <= Date.now())
-      for (const w of m.words_prices ?? []) {
-        const id = `mentioned:free:${m.id}:${w.word_id}`
-        out.markets[id] = {
-          id, venue: 'mentioned', gameId: g.id, kind: 'word', product: most ? 'free-most' : 'free-yesno', title: w.word,
-          yesPrice: w.yes_price, noPrice: most ? null : w.no_price, priceBasis: most ? 'share-of-picks' : 'quote', volume: null,
-          status: w.resolved_outcome !== null ? 'resolved' : open ? 'open' : 'closed', outcome: w.resolved_outcome, url: mentioned.freeUrl(m.slug),
-        }
-      }
-    }
-  }
-
-  private addWords(out: Records, g: Game, marketId: string) {
-    const summary = this.summaries.find((s) => s.marketId === marketId)
-    const acct = this.accounts.get(marketId)
-    if (!summary && !acct) return
-    const url = mentioned.mentionedUrl({ slug: summary?.slug, marketId })
-    const n = acct?.numWords ?? summary!.words.length
-    for (let i = 0; i < n; i++) {
-      const w = acct?.words[i]
-      const s = summary?.words[i]
-      const yes = acct && w ? impliedYesPrice(w, acct.liquidityParamB) : s?.yesPrice ?? null
-      const outcome = w ? w.outcome : s?.outcome ?? null
-      const marketOpen = acct
-        ? acct.status === MarketStatus.Open && (acct.locksAt === 0n || Number(acct.locksAt) * 1000 > Date.now())
-        : summary!.status === MarketStatus.Open && Number(summary!.locksAt) * 1000 > Date.now()
-      const id = `mentioned:${marketId}:${i}`
-      out.markets[id] = {
-        id, venue: 'mentioned', gameId: g.id, kind: 'word', product: 'yesno', title: w?.label ?? s!.label,
-        yesPrice: outcome === null ? yes : outcome ? 1 : 0,
-        noPrice: outcome === null ? (yes === null ? null : 1 - yes) : outcome ? 0 : 1,
-        volume: null,
-        status: outcome !== null ? 'resolved' : w?.locked ? 'locked' : marketOpen ? 'open' : 'closed',
-        outcome, url,
-        amm: acct && w ? {
-          marketId, wordIndex: i, yesQty: String(w.yesQuantity), noQty: String(w.noQuantity),
-          b: String(acct.liquidityParamB), feeBps: acct.tradeFeeBps, rakeBps: acct.redeemRakeBps,
-        } : undefined,
-      }
-      out.words[id] = this.wordState(g.id, marketId, i, w?.label ?? s!.label, outcome, !!w?.locked)
-    }
-    const feed = this.feeds.get(marketId)
-    for (const l of feed?.lines ?? []) {
-      const line: TranscriptLine = { id: `${marketId}:${l.id}`, gameId: g.id, seq: l.id, text: l.text, clock: msToClock(l.startMs) }
-      out.lines[line.id] = line
-    }
-  }
-
-  private wordState(gameId: string, marketId: string, index: number, label: string, outcome: boolean | null, locked: boolean): WordState {
-    const id = `mentioned:${marketId}:${index}`
-    const fw = this.feeds.get(marketId)?.snapshot?.words.find((x) => x.wordIndex === index)
-    const threshold = fw?.threshold ?? 1
-    const heard = !!fw && fw.confident >= threshold
-    const proof = this.proofs.get(marketId)?.find((p) => p.word.trim().toLowerCase() === label.trim().toLowerCase())
-    const status = outcome === true ? 'said' : outcome === false ? 'not_said' : locked ? 'locked' : heard ? 'heard' : 'waiting'
-    const showHit = status !== 'waiting' && status !== 'not_said'
-    return {
-      id, gameId, marketId: id, label, status, count: fw?.count ?? 0, threshold,
-      clock: !showHit ? undefined
-        : fw?.hit ? msToClock(fw.hit.offsetMs)
-        : proof?.vodSeconds != null ? msToClock(proof.vodSeconds * 1000) : undefined,
-      lockedAt: showHit ? fw?.hit?.at : undefined,
-      snippet: showHit ? proof?.quote ?? fw?.hit?.snippet : undefined,
-    }
-  }
-
   private *positions(w: Wallet): Generator<UnifiedPosition> {
-    for (const p of w.mentioned ?? []) yield* this.mentionedPositions(p)
     for (const p of w.jupiter ?? []) {
       const venue = venueOf(p.marketId)
       if (venue && this.showJup(p)) yield this.jupPosition(p, venue)
     }
     yield* w.world ?? []
-    for (const { marketId, p } of w.majority) {
-      const m = this.majority.find((x) => x.marketId === marketId)
-      const units = Number(p.units)
-      const gid = this.otherGame.get(`maj:${marketId}`)
-      if (!m || !gid || !(units > 0)) continue
-      const cost = (units * Number(m.unitPrice)) / USDC
-      yield {
-        id: `mentioned:maj:${marketId}:${p.wordHash}`, venue: 'mentioned', gameId: gid, marketId: `mentioned:maj:${marketId}:${p.wordHash}`,
-        marketTitle: displayWord(p.word ?? 'Your word'), subtitle: m.title, side: 'yes', contracts: units, product: 'most',
-        // A shared pot has no price until it ends.
-        avgPriceUsd: null, markPriceUsd: null, costUsd: cost, valueUsd: null, pnlUsd: null,
-        status: m.status === 0 ? 'open' : 'settled', url: mentioned.majorityUrl(m),
-      }
-    }
-    for (const p of w.free) {
-      const gid = this.otherGame.get(`free:${p.market_id}`)
-      if (!gid || p.market_status !== 'open') continue
-      const board = this.free.find((m) => m.id === p.market_id)?.words_prices?.find((x) => x.word_id === p.word_id)
-      for (const [side, shares] of [['yes', p.yes_shares], ['no', p.no_shares]] as const) {
-        if (shares < 0.01) continue
-        const mark = board ? (side === 'yes' ? board.yes_price : board.no_price) : null
-        yield {
-          id: `mentioned:free:${p.market_id}:${p.word_id}:${side}`, venue: 'mentioned', gameId: gid,
-          marketId: `mentioned:free:${p.market_id}:${p.word_id}`, marketTitle: displayWord(p.word), subtitle: p.market_title,
-          side, contracts: shares, tokens: true, product: p.market_type === 'majority' ? 'free-most' : 'free-yesno',
-          avgPriceUsd: null, markPriceUsd: p.market_type === 'majority' ? null : mark, costUsd: null, valueUsd: null, pnlUsd: null,
-          status: 'open', url: mentioned.freeUrl(p.market_slug),
-        }
-      }
-    }
   }
 
   private kalshiGame(ref: NonNullable<ReturnType<typeof parseKalshiTicker>>): Game | null {
     const forced = overrides[`kalshi:${ref.suffix}`]
     if (forced) return this.games.get(forced) ?? null
     return findGame(this.games.values(), { league: ref.league, teams: [ref.away, ref.home], date: ref.date })
-  }
-
-  private *mentionedPositions(p: mentioned.MentionedPosition): Generator<UnifiedPosition> {
-    const gid = this.marketGame.get(p.marketId) ?? null
-    const acct = this.accounts.get(p.marketId)
-    const acctWord = acct?.words[p.wordIndex]
-    const outcome = acctWord ? acctWord.outcome : p.outcome
-    const yes = BigInt(p.yesShares), no = BigInt(p.noShares)
-    const both = yes >= DUST && no >= DUST
-    const marketId = `mentioned:${p.marketId}:${p.wordIndex}`
-    const word = this.wordState(gid ?? '', p.marketId, p.wordIndex, p.wordLabel, outcome, !!acctWord?.locked)
-    for (const [side, shares] of [['yes', yes], ['no', no]] as const) {
-      if (shares < DUST) continue
-      const won = outcome === null ? null : outcome === (side === 'yes')
-      // Old losing tickets aren't part of tonight; winnings still owed are.
-      if (!gid && won === false) continue
-      let value: number | null
-      if (acct && acctWord) {
-        value = Number(won === null
-          ? estimateSellReturn(acctWord, acct.liquidityParamB, side === 'yes' ? 'YES' : 'NO', shares)
-          : won ? redeemPayoutBaseUnits(shares, acct.redeemRakeBps) : 0n) / USDC
-      } else {
-        // The API's figure covers both sides together, so it only splits when one is held.
-        value = both ? null : Number(p.estValueUsdc) / USDC
-      }
-      const cost = both ? null : Number(p.costBasisUsdc) / USDC
-      const contracts = Number(shares) / USDC
-      const yesPrice = acct && acctWord ? impliedYesPrice(acctWord, acct.liquidityParamB) : p.yesPrice
-      yield {
-        id: `mentioned:${p.marketId}:${p.wordIndex}:${side}`, venue: 'mentioned', gameId: gid, marketId,
-        marketTitle: displayWord(p.wordLabel), subtitle: p.marketTitle, word: p.wordLabel, side, contracts,
-        avgPriceUsd: cost === null ? null : cost / contracts,
-        markPriceUsd: won === null ? (side === 'yes' ? yesPrice : 1 - yesPrice) : won ? 1 : 0,
-        costUsd: cost, valueUsd: value, pnlUsd: cost === null || value === null ? null : value - cost,
-        status: won === null ? (word.status === 'locked' ? 'locked' : 'open')
-          : won && p.marketStatus === MarketStatus.Resolved ? 'claimable' : 'settled',
-        lockedAt: word.lockedAt, lockSnippet: word.snippet,
-        url: `${env.mentionedUrl}/market/${p.marketId}`,
-      }
-    }
   }
 
   private jupPosition(p: jup.JupPosition, venue: 'kalshi' | 'polymarket'): UnifiedPosition {
@@ -1294,6 +918,12 @@ export class LiveHub {
       url: eventId ? jup.jupUrl(eventId) : null,
     }
   }
+}
+
+/** When each winner quote was read, for the Feed's freshness rule (lib/sim/feed.ts). Winners only, so the stream doesn't resend every row each poll. */
+function stamp(rows: Market[]): Market[] {
+  const at = new Date().toISOString()
+  return rows.map((m) => (m.kind === 'winner' ? { ...m, readAt: at } : m))
 }
 
 /** Jupiter positions carry no provider; the market id's shape says which venue it is. */

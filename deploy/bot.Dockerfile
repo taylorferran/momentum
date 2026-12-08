@@ -8,5 +8,8 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
 ENV NODE_ENV=production
-# The status page stays on 127.0.0.1 inside the container; nothing is exposed.
+# The status page listens on the container's PORT (Railway sets it) for the health check;
+# the service needs no public domain, so nothing is exposed. A bot stuck for 5 minutes exits
+# and the restart policy starts a new one.
+ENV BOT_HOST=0.0.0.0 BOT_EXIT_AFTER_S=300
 CMD ["pnpm", "bot"]

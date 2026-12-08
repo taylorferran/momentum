@@ -37,7 +37,7 @@ function canonical(m: Market): { key: string; pick: Pick; line?: number; price: 
 }
 
 export function sameBets(g: Game, markets: Iterable<Market>, book: BookLine | null): SameBet[] {
-  const all = [...markets].filter((m) => m.kind !== 'word' && m.kind !== 'prop')
+  const all = [...markets].filter((m) => m.kind !== 'prop')
   // The sportsbook line doesn't move once the game is on.
   if (g.status !== 'scheduled') book = null
   const groups = new Map<string, { kind: Market['kind']; pick: Pick; line?: number; by: Map<Venue, { q: Quote; direct: boolean }> }>()

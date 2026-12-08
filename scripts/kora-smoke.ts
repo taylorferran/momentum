@@ -5,31 +5,23 @@
 //
 //   pnpm kora:smoke <game-id>          (HOLD=1 keeps the Swing shares, to watch the bot pay them out)
 
-import { address } from '@solana/kit'
 import { freshKey } from '../bot/keys'
+import { koraRelay } from './kora-client'
 import { PDAS, UNITS } from '../lib/chain/programs'
-import { DEVNET_RPC, DEVNET_RPC_2, endpoints, keySigner, Rpc, send, type Relay } from '../lib/chain/send'
+import { DEVNET_RPC, DEVNET_RPC_2, endpoints, keySigner, Rpc, send } from '../lib/chain/send'
 import { depositIxs, faucetIxs, perpOrderIx, readGame, swingOrderAcctIx, windowStart } from '../lib/chain/game'
 import { decode } from '../lib/chain/accounts'
 import type { Result } from '../lib/sim/feed'
 
 const rpc = new Rpc(endpoints(process.env.DEVNET_RPC_URL, [DEVNET_RPC, DEVNET_RPC_2]))
-const KORA = process.env.KORA_URL ?? `http://127.0.0.1:${process.env.KORA_PORT ?? 3102}`
-
-async function kora<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-  const r = await fetch(KORA, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })
-  const j = (await r.json()) as { result?: T; error?: { message?: string } }
-  if (j.error) throw new Error(`Kora: ${j.error.message}`)
-  return j.result as T
-}
 
 async function main() {
   const id = process.argv[2]
   if (!id) throw new Error('pnpm kora:smoke <game-id>')
   // The share last: Perps trades the results, Swing the share.
   const results: Result[] = [...(id.startsWith('epl-') ? ['home', 'draw', 'away'] as const : ['home', 'away'] as const), 'share']
-  const payer = address((await kora<{ signer_address: string }>('getPayerSigner')).signer_address)
-  const relay: Relay = { payer, submit: async (transaction) => (await kora<{ signature: string }>('signAndSendTransaction', { transaction })).signature }
+  const relay = await koraRelay()
+  const payer = relay.payer
   const k = await freshKey()
   const me = keySigner(k.address, k.keys)
   const trader = await PDAS.trader(k.address, 0, 0)
