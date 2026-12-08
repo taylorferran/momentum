@@ -16,7 +16,7 @@ Deployed 2026-12-02 (about 23:45 UTC) from the source in this folder. **Initiali
 
 | Program | Program id | ProgramData | Size | Deploy slot | Deploy signature |
 |---|---|---|---|---|---|
-| `gusdc` | `84RWTE3Xw1a8LCrPwKzzbWAR4adJc6tKqw8uDRdFTRd5` | `DZVnXdxybCnSbyG5WeC9Lf5gTEsyXp5jmXV1AMgkaYzD` | 236,272 | 528833165 | `4ktfEkbZTKTFGX1btmv8JeByyodwx6y5SMZQzNMzZi71DM99NggBWKZbbsCkxW8RKiK368rze2YXwpt36hiv8zoJ` |
+| `gusdc` | `84RWTE3Xw1a8LCrPwKzzbWAR4adJc6tKqw8uDRdFTRd5` | `DZVnXdxybCnSbyG5WeC9Lf5gTEsyXp5jmXV1AMgkaYzD` | 244,976 (upgraded 2026-12-03, slot 529072503, signature `4kBvfPqqh1V25Lkcbgr1tiE6yRnbXZdQQ2YFx3CATAgC9mre24D9DJZtFSvoiCVRUawRKH2eN7K3xr9ZpBfpP1bt`) | 528833165 | `4ktfEkbZTKTFGX1btmv8JeByyodwx6y5SMZQzNMzZi71DM99NggBWKZbbsCkxW8RKiK368rze2YXwpt36hiv8zoJ` |
 | `feed` | `Pui25hqNnTZ8sdGA6GBw11665xsv5YSo9nWowdRJvoq` | `H7rUKRXpjeS8Mem86cLZ8aj9kuy8d7hsXsGR92FyXxF5` | 241,512 (upgraded 2026-12-07, slot 530475186) | 528833227 | `3NuoCTar2epuPiT6ssYSU4MJm7QidHvyZabnzGCEUeA6gtdTz5aUPSYQAsMa7GHQfX1s77GDBMVGFvYAFLQKRGDp` |
 | `swing` | `H7VW6T8jsuyPAbmxYUwvZ1KAkCGCg5qtDehuCQ2AsSPT` | `5nzzVTA4hmtWtJ4fxPLTwSzWmwcGH8fxBtCb92QH4SJb` | 578,176 (upgraded 2026-12-07, slot 530568247) | 528833126 | `3uYR3i3R45xMGjm2eRh92CGLmePneRcNegYzxJJyv5HKyVNCQ1uFRM1cox1CYesZv2tyQ1U1e1TUeCfa9NtGN46V` |
 | `perps` | `CCPm6x1yEfSi3GWrwXVJr81K68BdXoE7yh2b3hpVBgwg` | `BjBRUeCf2eXzcaiDoE1Wfy6FMcNtZjGm4Aw3R6eBdkAL` | 631,616 (upgraded 2026-12-07, slot 530475385) | 528833303 | `2iKwYfCkUViyjfSSwwmAAqntY4XL4mzxPTv1rBFy1kPGKjmScLBqEMW2Chv29TRixD8vXCworrE3r3PStpxqxVHz` |
@@ -29,7 +29,7 @@ The program keypairs are `target/deploy/<program>-keypair.json` (gitignored; bac
 
 | Program | SHA-256 of `target/deploy/<program>.so` |
 |---|---|
-| `gusdc` | `20a297933e3570824b0e2234a9d6f5a9d6f899caa0166fce1916832245e664e0` |
+| `gusdc` | `01df420b45915d91216c3ba62a0c0d7ccbba127ec363e988a0fb62a349085d72` (2026-12-03) |
 | `feed` | `32f53b7010cb2de33a0ffdafbcae55a214b3c6428419e38ebb077ab18f5cb96e` (2026-12-07) |
 | `swing` | `9b5d5c6ac17968198a81981e4cd817f6ee206429bee5620ed291e30ea46cba8c` (2026-12-07, the clock's drift) |
 | `perps` | `979c06d2f4b722bb2d74015fe4723e36faaca4b85373b9cd6dbfaabdcef59657` (2026-12-07) |

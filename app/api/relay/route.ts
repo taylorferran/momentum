@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { env } from '@/lib/server/env'
-import { getCompiledTransactionMessageDecoder, getTransactionDecoder } from '@solana/kit'
-import { limited, limitedKey, readBody, refuse, sameOrigin } from '@/lib/server/request'
-import { CODERS, PROGRAMS } from '@/lib/chain/programs'
+import { clientIp, fits, limited, limitedKey, readBody, refuse, sameOrigin, spend } from '@/lib/server/request'
+import { inspect, rentFunded } from '@/lib/server/relay'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -18,6 +17,10 @@ export const dynamic = 'force-dynamic'
 // through here, and here it waits RELAY_TAKER_DELAY_MS (default 2 s) before Kora
 // signs. A trader who sees a goal on TV first can't beat the bot's halt to the
 // house's old quotes. Each signing key is limited too (RELAY_PER_KEY a minute).
+//
+// The fee payer funds the rent of accounts trading opens, so `lib/server/relay.ts` refuses a
+// transaction that would have it fund anything else, and the rent it would fund (measured
+// by simulating) is held to a daily budget per IP and for everyone (RELAY_RENT_*_SOL).
 
 const KORA_URL = process.env.KORA_URL ?? 'http://127.0.0.1:3102'
 
@@ -61,35 +64,14 @@ async function koraRetry<T>(method: string, params: Record<string, unknown>): Pr
 
 const TAKER_DELAY_MS = Number(process.env.RELAY_TAKER_DELAY_MS ?? 2_000)
 const PER_KEY = Number(process.env.RELAY_PER_KEY ?? 40)
-const TAKERS = [
-  { program: PROGRAMS.perps as string, disc: CODERS.perps.instruction('place_order').discriminator },
-  { program: PROGRAMS.swing as string, disc: CODERS.swing.instruction('place_order').discriminator },
-  { program: PROGRAMS.swing as string, disc: CODERS.swing.instruction('place_order_acct').discriminator },
-]
-
-/**
- * What the relay needs from a transaction before Kora sees it: the key that signed it
- * besides the fee payer, and whether it takes liquidity (an order instruction that
- * passes the fee payer, the relay key, among its accounts). Null if it doesn't parse.
- */
-function inspect(b64: string): { signer: string; taker: boolean } | null {
-  try {
-    const tx = getTransactionDecoder().decode(Buffer.from(b64, 'base64'))
-    const msg = getCompiledTransactionMessageDecoder().decode(tx.messageBytes)
-    const keys = msg.staticAccounts as string[]
-    const signer = keys[1] ?? keys[0] ?? ''
-    // Legacy and v0 messages list compiled instructions; the app sends v0.
-    const ixs = ('instructions' in msg ? msg.instructions : []) as readonly { programAddressIndex: number; accountIndices?: readonly number[]; data?: Uint8Array }[]
-    const taker = ixs.some((i) => {
-      const program = keys[i.programAddressIndex]
-      const data = i.data ?? new Uint8Array()
-      return TAKERS.some((t) => t.program === program && t.disc.every((b, k) => data[k] === b)) && (i.accountIndices ?? []).includes(0)
-    })
-    return { signer, taker }
-  } catch {
-    return null
-  }
-}
+// Rent the fee payer funds, a day: per IP, and for everyone together, which is what keeps
+// a crowd of fresh IPs and fresh keys from emptying it. A new trader opens about 0.005 SOL
+// of accounts (a trading account, a token account, a faucet claim), then a Swing balance
+// of about 0.0016 SOL for each window they trade: the IP budget is a whole game of windows.
+const LAMPORTS = 1_000_000_000
+const RENT_PER_IP = Number(process.env.RELAY_RENT_PER_IP_SOL ?? 0.1) * LAMPORTS
+const RENT_PER_DAY = Number(process.env.RELAY_RENT_PER_DAY_SOL ?? 1) * LAMPORTS
+const DAY_MS = 86_400_000
 
 let payer: { address: string; at: number } | null = null
 
@@ -115,12 +97,27 @@ export async function POST(req: NextRequest) {
   if (limited(req, 'relay', 120)) return refuse('Too many transactions, slow down a little', 429)
   const parsed = body.safeParse(await readBody(req, 4_096))
   if (!parsed.success) return refuse('Invalid request', 400)
-  const seen = inspect(parsed.data.transaction)
+  const tx = parsed.data.transaction
+  const seen = inspect(tx)
   if (!seen) return refuse('Invalid transaction', 400)
+  if (seen.refused) return refuse(seen.refused, 400)
   if (limitedKey('relay', seen.signer, PER_KEY)) return refuse('Too many orders from this account, slow down a little', 429)
-  if (seen.taker && TAKER_DELAY_MS > 0) await new Promise((r) => setTimeout(r, TAKER_DELAY_MS))
+  const ip = clientIp(req)
+  // The rent check runs alongside the speed bump, so a taker waits no longer for it.
+  const [rent] = await Promise.all([
+    seen.funds ? rentFunded(tx).catch(() => undefined) : Promise.resolve(0),
+    seen.taker && TAKER_DELAY_MS > 0 ? new Promise((r) => setTimeout(r, TAKER_DELAY_MS)) : null,
+  ])
+  if (rent === undefined) return refuse('The fee relay can’t check this transaction right now. Try again in a moment.', 503)
+  const funded = rent ?? 0
+  if (funded > 0 && !fits('relay-rent', ip, funded, RENT_PER_IP)) return refuse('This connection has opened all the accounts the fee payer covers today', 429)
+  if (funded > 0 && !fits('relay-rent', '*', funded, RENT_PER_DAY)) return refuse('The fee payer has covered all the new accounts it covers today. Try again tomorrow.', 429)
   try {
-    const r = await koraRetry<{ signature: string }>('signAndSendTransaction', { transaction: parsed.data.transaction })
+    const r = await koraRetry<{ signature: string }>('signAndSendTransaction', { transaction: tx })
+    if (funded > 0) {
+      spend('relay-rent', ip, funded, DAY_MS)
+      spend('relay-rent', '*', funded, DAY_MS)
+    }
     return NextResponse.json({ signature: r.signature }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (e) {
     if (e instanceof KoraRefused) return refuse(e.message, 400)

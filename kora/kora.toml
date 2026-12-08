@@ -28,7 +28,7 @@ get_config = true
 get_payer_signer = true
 
 [validation]
-# Per transaction: the fee plus any rent it funds (a trading account is about 0.03 SOL).
+# Per transaction: the fee plus any rent it funds (a new trader's accounts are about 0.005 SOL).
 max_allowed_lamports = 60000000
 max_signatures = 4
 price_source = "Mock"
@@ -54,6 +54,8 @@ disallowed_accounts = []
 # (a trading account, a Swing balance, a token account) and nothing else: no transfers out,
 # no token authority of any kind. Kora 2.0.5 can't yet limit creation to our programs' CPIs
 # (Kora 3's create_account_only_via plugin does); max_allowed_lamports caps each transaction.
+# /api/relay (lib/server/relay.ts) closes the rest: it refuses any top-level System or Token
+# instruction naming the fee payer, and holds the rent it funds to a daily budget.
 [validation.fee_payer_policy.system]
 allow_transfer = false
 allow_assign = false

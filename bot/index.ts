@@ -734,7 +734,7 @@ async function scanPending(watched: Map<string, Watched>) {
 }
 /** A waiting event trigger, with the trader's position on its market when it was seen (to tell a fill from a trigger spent on an empty book). */
 interface Pending { trader: Address; c: ConditionalAcct; lots: bigint; armedAt: number }
-/** Triggers put in the goal's one transaction (a transaction holds 1,232 bytes); any more go straight after it, before the quotes come down. */
+/** Triggers put in the goal's one transaction (a transaction holds 1,232 bytes); each one more gets its own transaction that puts the quotes up, fires it and pulls them. */
 const IN_BUNDLE = 2
 
 type FeedNow = Pick<FeedAcct, 'play_seq' | 'score_home' | 'score_away' | 'period' | 'last_play'>

@@ -48,6 +48,24 @@ export function limitedKey(bucket: string, key: string, max: number, windowMs = 
   return ++h.n > max
 }
 
+/**
+ * An amount spent per key in a fixed window (lamports of rent, say): true when `amount`
+ * fits under `max` with what was spent already. `spend` records it once it happened.
+ */
+const spent = new Map<string, { n: number; until: number }>()
+export function fits(bucket: string, key: string, amount: number, max: number): boolean {
+  const h = spent.get(`${bucket}|${key}`)
+  return (h && h.until >= Date.now() ? h.n : 0) + amount <= max
+}
+export function spend(bucket: string, key: string, amount: number, windowMs: number): void {
+  const now = Date.now()
+  if (spent.size > 5_000) for (const [k, v] of spent) if (v.until < now) spent.delete(k)
+  const k = `${bucket}|${key}`
+  const h = spent.get(k)
+  if (!h || h.until < now) spent.set(k, { n: amount, until: now + windowMs })
+  else h.n += amount
+}
+
 /** Read a JSON body with a size cap. Null when missing, too large or not JSON. */
 export async function readBody(req: NextRequest, maxBytes = 8_192): Promise<unknown> {
   const text = await req.text()

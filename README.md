@@ -2,13 +2,17 @@
 
 **Trade the momentum.** Prediction markets pay you for who wins. Momentum markets pay you for every swing of the game.
 
+**Live:** [the site](https://momentummarkets.vercel.app) · [the app](https://momentummarkets-app.vercel.app) · [the demo market](https://momentummarkets-app.vercel.app/demo-market), an NFL game you control: start it, make either team score and trade it on devnet. Trading needs the bot and Kora running; when they aren't, the pages say "Market maker offline".
+
 Momentum Markets is a new kind of market for NFL and Premier League games, on Solana. It doesn't ask who wins at full time. It trades how the game moves while it is being played:
 
-- **Swing.** Five-minute windows on the game's Momentum line: will the home side's chance be higher or lower when the window ends? Buy Up or Down from 1¢ to 99¢. A winning share pays $1 as soon as the window is decided, and the next window opens straight away. That makes a dozen or more markets per game, each paid out within minutes.
+- **Swing.** Five-minute windows on the game's Momentum line, one number out of 100 (the home side's win chance plus half the draw): back the team you think gains, at 1¢ to 99¢ a share. The price to beat is where the line started plus the clock's drift, where it would go with no score in the window, so a side that is already ahead has to beat the clock and either side can win any window. A winning share pays $1 as soon as the window is decided, and a window ending within 0.05 of the price to beat is a tie that pays 50¢ a share to both sides. The next window opens straight away: a dozen or more markets per game, each paid out within minutes.
 - **Perps.** Go long or short on a result's win chance at up to 5x. You can hold it for a minute or until full time. It settles at 0 or $1 when the game ends, Phoenix-style, on an on-chain order book.
 - **On a play.** An order that fires on something that happens in the game rather than on a price: "if they score, go long", or "close it if they score". It fills at the price from before the goal.
 
-Everything is priced on the **index**: the median of World, Polymarket and Kalshi for that result, read every 3 seconds.
+Everything is priced on the **index**: the median of World, Polymarket and Kalshi for that result. Polymarket's and Kalshi's order books are read every 8 to 10 s (every 2 to 3 s for a live game's goal path), World's price is its last on-chain trade, and the bot publishes the index on chain about every 5 s. A World trade over 60 s old is dropped, and the index is then the middle of the other two.
+
+Around the markets sits the **cross-venue view** they are priced from: every position a Solana wallet holds on the game, on World and on Polymarket (through Jupiter), each venue's price for every result, spread and total side by side with the cheapest marked, and the score, plays and news. Polymarket trades in the app through Jupiter; World and Kalshi link out.
 
 Live on Solana devnet with a test dollar (gUSDC). You deposit once and need no SOL.
 
@@ -16,7 +20,7 @@ Live on Solana devnet with a test dollar (gUSDC). You deposit once and need no S
 
 Polymarket, Kalshi and World already let you sell an outcome position mid-game. Three things separate Momentum from them:
 
-1. **The index spans three venues.** A venue can price only from its own book. The index is the middle of three books, so one venue's thin book or one big trade can't move it. Polymarket can't price off Kalshi's book, and neither can see World's.
+1. **The index spans three venues.** A venue can price only from its own book. The index is the median of Polymarket's and Kalshi's order books and World's last trade, so one venue's thin book or one big trade can't move it on its own. Polymarket can't price off Kalshi's book, and neither can see World's. When World hasn't traded for a minute the index runs on the other two, and it needs both of them fresh to publish at all.
 2. **Orders fire on plays.** A trigger is armed against the score, not a price, and it fills against the book from before the goal. An outcome venue reprices the instant the goal happens. Its stop orders fire into a price that has already jumped.
 3. **Payouts every five minutes.** A 40 to 45 swing pays +12% held on an outcome market and +82% on a Swing call at 55¢. Settled every window, the game becomes a dozen markets, and a blowout still has something to trade.
 
@@ -47,11 +51,13 @@ The work is split across four programs, the bot and a relay:
 - **The goal path.** Five sources are read every 2 to 3 s for live games: ESPN's scoreboard, ESPN's play-by-play, Jupiter's scores, Kalshi and Polymarket. When the first of them shows a goal, the bot sends one transaction per result. It does four things in order:
   1. reposts the house's quotes from before the goal;
   2. plays the goal on the Feed, which halts it;
-  3. fires the armed triggers;
+  3. fires up to two armed triggers (a transaction's 1,232 bytes hold two);
   4. pulls the quotes.
 
-  **All timings are from detection.** On devnet the play landed on chain 0.98 s after detection, and the triggers filled at 1.26 s. The time from the goal itself to detection depends on the sources. `pnpm goal:clock` measures it against ESPN's own timestamps.
-- **No SOL needed.** Kora (`pnpm kora`) pays every fee and the rent of a trader's accounts. One Solflare approval hands trading to a session key held in the browser. After that, every order is one tap. The session key can't withdraw.
+  Each further trigger gets its own transaction that reposts, fires and pulls the same way, so the pre-goal quotes never stand on the book between transactions.
+
+  **All timings are from detection.** In a drill on devnet the play landed on chain 0.98 s after detection, and both triggers filled at 1.26 s ([the transaction](https://explorer.solana.com/tx/5cco62PmtTqDyyZ4sqWgTT2p56TSsZph1ZKLBRjnfGWiQPbBdfgFwCeWWmKYArNrDUxfCdS87wbyT4uZrRiQ3yrp?cluster=devnet); `HACKATHON.md` has the details). The time from the goal itself to detection depends on the sources. `pnpm goal:clock` measures it against ESPN's own timestamps.
+- **No SOL needed.** Kora (`pnpm kora`) pays every fee and the rent of a trader's accounts. `/api/relay` refuses any transaction that would have the fee payer fund an account or a transfer of the sender's own, and holds the rent it funds to a daily budget per IP and overall. One Solflare approval hands trading to a session key held in the browser. After that, every order is one tap. The session key can't withdraw.
 - **The speed bump.** Taker orders must be co-signed by the relay, which holds them for 2 s. Nobody can hit the house's quotes faster than it can requote after a play. The paid way to the pre-goal price is a trigger: it costs a premium for 15 minutes of cover and can't be armed while the Feed is halted.
 - **Risk.** The Perps risk ladder runs in this order: cancel risky orders, liquidate through the book, backstop, then auto-deleverage. Nobody is liquidated while the Feed is halted after a goal.
 
@@ -70,7 +76,7 @@ To trade Swing and Perps on devnet, also run the bot and Kora (`pnpm bot`, `pnpm
 
 | Command | What it does |
 |---|---|
-| `pnpm test` | 89 tests: venue decoding, matching, replay, routes, Jupiter trading, the Feed, Swing and Perps rules, the devnet coder, every screen |
+| `pnpm test` | 91 tests: venue decoding, matching, replay, routes, the fee relay, Jupiter trading, the Feed, Swing and Perps rules, the devnet coder, every screen |
 | `pnpm typecheck` | Generates Next's route types, then `tsc --noEmit` |
 | `/demo-market` | An NFL game you control on the real devnet programs: start it, make either team score, end it, and watch Swing, Perps and triggers react. Run the bot with `BOT_GAMES` including `demo` |
 | `DATA_MODE=replay pnpm dev` | Practice on a real finished game, Arsenal at Spurs on 2026-12-06, with the venues' real minute prices |
@@ -120,6 +126,7 @@ As an illustration, not data: a Premier League game with $50,000 of Swing stakes
 - **One oracle key, run by Momentum's bot.** It is checkable against the readings on chain, but it is not trustless.
 - **The one-tap caps are checked only in the browser.** A session key taken from the browser could trade the whole account until it expires or is revoked. It can never withdraw.
 - **One app instance.** Replay sessions, caches and every rate limit live in memory.
+- **The fee payer's rent budget is per app instance.** Kora 2.0.5 can't limit the accounts the fee payer funds to our programs, so the relay does: it refuses top-level System and Token instructions naming the fee payer and holds account rent to 0.1 SOL per IP and 1 SOL overall a day. Many IPs together could still use up the day's budget (it stops new accounts, not trading), and a second app instance would have its own. Kora 3's `create_account_only_via` and a shared store are the fix.
 - **The house is the main liquidity.** If the bot stops, Swing and Perps pause: the pages say "Market maker offline", and the Perps program opens nothing new against a Feed more than 60 s old.
 - **Scores and news come from unlicensed public feeds.** That is fine for a demo, but not for a launch.
 
