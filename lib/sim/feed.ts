@@ -125,17 +125,23 @@ function sources(markets: Market[], series: ReadonlyMap<string, Point[]>, r: Res
 type Reader = (t: number) => VenuePrice[]
 
 /** Each venue's price for `r` at any time: for a result its own price, for the share its share. */
-function reader(g: Game, markets: Market[], series: ReadonlyMap<string, Point[]>, venues: readonly Venue[], r: Result, now: number, maxAge: number): Reader {
+/**
+ * `live`: a World price is its last trade, and one more than FRESH_S.trade old at the time read
+ * is left out, as the Feed program leaves it out: a stale trade must not hold the median, or
+ * keep the goal guard from seeing the order books agree. A replay takes its recorded lines as read.
+ */
+function reader(g: Game, markets: Market[], series: ReadonlyMap<string, Point[]>, venues: readonly Venue[], r: Result, now: number, maxAge: number, live = false): Reader {
+  const ages = (v: Venue) => (live && v === 'world' ? Math.min(maxAge, FRESH_S.trade) : maxAge)
   if (r !== 'share') {
     const src = sources(markets, series, r, venues)
-    return (t) => readAt(src, t, now, maxAge)
+    return (t) => readAt(src, t, now, ages)
   }
   const soccer = g.league === 'epl'
   const parts = results(g).map((x) => ({ r: x as 'home' | 'away' | 'draw', src: sources(markets, series, x, venues) }))
   return (t) => {
     const by = new Map<Venue, { home?: number; away?: number; draw?: number }>()
     const read = new Map<Venue, number>()
-    for (const part of parts) for (const v of readAt(part.src, t, now, maxAge)) {
+    for (const part of parts) for (const v of readAt(part.src, t, now, ages)) {
       by.set(v.venue, { ...by.get(v.venue), [part.r]: v.price })
       // A venue's share is as old as its oldest price.
       if (v.readAt !== undefined) read.set(v.venue, Math.min(read.get(v.venue) ?? Infinity, v.readAt))
@@ -151,11 +157,11 @@ function reader(g: Game, markets: Market[], series: ReadonlyMap<string, Point[]>
 }
 
 /** Each venue's price at time t: the line where there is one, else the quote, if t is now. */
-function readAt(src: Source[], t: number, now: number, maxAge: number): VenuePrice[] {
+function readAt(src: Source[], t: number, now: number, maxAge: (v: Venue) => number): VenuePrice[] {
   const out: VenuePrice[] = []
   for (const s of src) {
-    const fromLine = s.pts?.length ? valueAt(s.pts, t, maxAge) : null
-    const p = fromLine ?? (t >= now - 1 ? s.now : null)
+    const fromLine = s.pts?.length ? valueAt(s.pts, t, maxAge(s.venue)) : null
+    const p = fromLine ?? (t >= now - 1 && (s.readAt === null || t - s.readAt <= maxAge(s.venue)) ? s.now : null)
     if (p !== null && p > 0 && p < 1) out.push(s.readAt !== null && t >= now - 1 ? { venue: s.venue, price: p, readAt: s.readAt } : { venue: s.venue, price: p })
   }
   return out
@@ -196,7 +202,7 @@ export function feeds(g: Game, markets: Market[], series: ReadonlyMap<string, Po
   const homeWon = g.status === 'final' && g.score ? (g.score.home > g.score.away ? 'home' : g.score.home < g.score.away ? 'away' : 'draw') : null
 
   const build = (r: Result): Feed => {
-    const at = reader(g, markets, series, venues, r, now, T.maxAgeS)
+    const at = reader(g, markets, series, venues, r, now, T.maxAgeS, !replay)
     const priceAt = (t: number) => median(at(t).map((x) => x.price))
     const twapAt = (t: number) => {
       const xs: number[] = []
@@ -251,7 +257,7 @@ export function feeds(g: Game, markets: Market[], series: ReadonlyMap<string, Po
 /** The Feed's TWAP for one result at any time, for a Swing window's price to beat and final price. */
 export function twapAt(g: Game, markets: Market[], series: ReadonlyMap<string, Point[]>, venues: readonly Venue[], r: Result, t: number, now: number, replay: boolean): number | null {
   const T = replay ? TIMING.replay : TIMING.live
-  const at = reader(g, markets, series, venues, r, now, T.maxAgeS)
+  const at = reader(g, markets, series, venues, r, now, T.maxAgeS, !replay)
   const xs: number[] = []
   for (let s = t - T.twapS; s <= t; s += Math.max(1, T.twapS / 30)) {
     const p = median(at(s).map((x) => x.price))

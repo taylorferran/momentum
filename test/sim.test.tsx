@@ -75,8 +75,22 @@ test('the Feed is the median of the venues, and the goal guard halts it until th
 test('venues more than 8 cents apart halt the Feed', () => {
   const g = game()
   const l = lines(() => 0.5)
-  l.series.set('world:home', [[0, 0.7], [2000, 0.7]])
+  l.series.set('world:home', [[0, 0.5], [1490, 0.7]])
   assert.match(feeds(g, l.markets, l.series, [], VEN, 1500, false, false).feeds[0]!.reason!, /apart/)
+})
+
+test('a World trade over a minute old is left out, so it can’t halt the Feed or hold the goal guard', () => {
+  const g = game()
+  const l = lines(() => 0.5)
+  l.series.set('world:home', [[0, 0.5], [1200, 0.7]])
+  const w = l.markets.find((m) => m.id === 'world:home')!
+  Object.assign(w, { yesPrice: 0.7, priceBasis: 'last-trade', pricedAt: new Date(1200 * 1000).toISOString() })
+  const home = feeds(g, l.markets, l.series, [], VEN, 1500, false, false).feeds[0]!
+  assert.equal(home.status, 'live')
+  assert.ok(!home.venues.some((v) => v.venue === 'world'))
+  // After a score the guard lifts once the order books agree, whatever World last traded at.
+  const goal: FeedEvent = { id: 'e', gameId: g.id, at: new Date(1400 * 1000).toISOString(), kind: 'score', source: 'espn', title: 'Bills touchdown', score: [3, 14] }
+  assert.equal(feeds(g, l.markets, l.series, [goal], VEN, 1500, false, false).feeds[0]!.status, 'live')
 })
 
 test('Swing: Polymarket’s fee, a tie pays 50¢ both sides, and a winning share pays $1', () => {

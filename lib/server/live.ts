@@ -103,6 +103,8 @@ interface Focus {
   kalshi: Market[]
   world: Market[]
   worldLoop: Loop | null
+  /** Poked once Polymarket's markets are in, so the price history doesn't wait a whole round for them. */
+  historyLoop: Loop | null
   extras: GameExtras
   /** Polymarket market id -> its outcome token. */
   tokens: Map<string, string>
@@ -478,17 +480,18 @@ export class LiveHub {
     if (!f) {
       if (this.focus.size >= MAX_FOCUS) return () => undefined
       const focus: Focus = {
-        refs: 0, polymarket: [], kalshi: [], world: [], worldLoop: null, extras: new GameExtras(id),
+        refs: 0, polymarket: [], kalshi: [], world: [], worldLoop: null, historyLoop: null, extras: new GameExtras(id),
         tokens: new Map(), historyAt: new Map(), detailAt: 0, release: [],
       }
       // The demo game has no venues to read: showDemo fills its page, and these stand down.
       const real = (fn: (id: string, f: Focus) => Promise<unknown>) => async () => { if (!this.isDemo(id)) await fn(id, focus) }
       focus.worldLoop = new Loop(real(this.pollFocusWorld), 45 * SEC)
+      focus.historyLoop = new Loop(real(this.pollFocusHistory), 30 * SEC)
       const loops = [
         new Loop(real(this.pollFocusPolymarket), 10 * SEC),
         focus.worldLoop,
         new Loop(real(this.pollFocusDetail), 8 * SEC),
-        new Loop(real(this.pollFocusHistory), 30 * SEC),
+        focus.historyLoop,
         new Loop(real(this.pollFocusNews), 300 * SEC),
         ...(env.showKalshi ? [new Loop(real(this.pollFocusKalshi), 8 * SEC)] : []),
       ]
@@ -517,6 +520,7 @@ export class LiveHub {
     if (!g?.externalIds.jupiterEventIds.length) return
     await this.track(this.sources, 'polymarket', 'Polymarket markets', async () => {
       const out: Market[] = []
+      const had = f.tokens.size
       for (const e of g.externalIds.jupiterEventIds) {
         for (const m of await jup.fetchEventMarkets(e)) {
           const row = jup.toMarket(m, g, e)
@@ -527,6 +531,9 @@ export class LiveHub {
       }
       f.polymarket = stamp(out)
       this.observe(g, f, out)
+      // The history poll ran when the page opened, before these tokens were known: run it again now
+      // instead of in 30 s, so the price line is there almost at once.
+      if (f.tokens.size > had) f.historyLoop?.poke()
     })
   }
 

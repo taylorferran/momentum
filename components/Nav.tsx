@@ -13,9 +13,10 @@ import { useBalances } from '@/lib/client/chain'
 import { Wordmark } from './brand'
 import { FundsSheet } from './trade/Funds'
 
-const ICON: Record<'games' | 'positions' | 'replay' | 'back' | 'status', string> = {
+const ICON: Record<'games' | 'positions' | 'demo' | 'replay' | 'back' | 'status', string> = {
   games: 'M4 5h16v6H4zM4 15h7v4H4zM15 15h5v4h-5z',
   positions: 'M4 18l5-6 4 3 7-9M15 6h5v5',
+  demo: 'M12 4v7M8 11h8a4 4 0 0 1 0 8H8a4 4 0 0 1 0-8zM9 15h.01M15 15h.01',
   replay: 'M8 5v14l11-7z',
   back: 'M9 6l-6 6 6 6M3 12h18',
   status: 'M5 12a7 7 0 0 1 14 0M8.5 13.5a4 4 0 0 1 7 0M12 17h.01',
@@ -51,6 +52,7 @@ export function TopBar() {
         <nav aria-label="Main" className="hidden items-center gap-5 md:flex">
           <NavLink href="/" on={path === '/' || !!path?.startsWith('/game/')}>Markets</NavLink>
           <NavLink href="/positions" on={path === '/positions'}>My positions{n > 0 && <span className="ml-1 tabular-nums text-dim">{n}</span>}</NavLink>
+          <NavLink href="/demo-market" on={path === '/demo-market'}>Demo market</NavLink>
         </nav>
         <div className="ml-auto flex items-center gap-2">
           {meta && (
@@ -110,6 +112,7 @@ export function BottomNav() {
       <div className="puff flex rounded-[20px] p-1">
         <Link href="/" aria-current={path === '/' ? 'page' : undefined} className={clsx(item, path === '/' || path?.startsWith('/game/') ? 'bg-tint/[0.08] text-ink' : 'text-dim')}><Icon name="games" />Markets</Link>
         <Link href="/positions" aria-current={path === '/positions' ? 'page' : undefined} className={clsx(item, path === '/positions' ? 'bg-tint/[0.08] text-ink' : 'text-dim')}><Icon name="positions" />My positions</Link>
+        <Link href="/demo-market" aria-current={path === '/demo-market' ? 'page' : undefined} className={clsx(item, path === '/demo-market' ? 'bg-tint/[0.08] text-ink' : 'text-dim')}><Icon name="demo" />Demo</Link>
         {demo && <button onClick={() => setReplaying(true, `/game/${demo.gameId}`)} className={clsx(item, 'text-dim')}><Icon name="replay" />Replay</button>}
         {replaying && <button onClick={() => setReplaying(false, '/')} className={clsx(item, 'text-dim')}><Icon name="back" />Back to live</button>}
         <button onClick={() => setStatus(true)} className={clsx(item, 'text-dim')}><span className={clsx('absolute right-[28%] top-2 size-1.5 rounded-full', s.tone)} /><Icon name="status" />Sources</button>

@@ -104,7 +104,11 @@ export function SwingScreen() {
 function Closed({ feed, msg }: { feed: Feed; msg: { title: string; head: string; detail: string } }) {
   const x = useExchange()
   const { game: g } = useGame()
-  const pts = useMemo(() => feed.line.filter(([t]) => t >= x.fs.now - 2 * x.fs.windowS), [feed.line, x.fs.now, x.fs.windowS])
+  // The last two windows' worth; if that's under two points (a quiet market before kickoff), the whole line it has.
+  const pts = useMemo(() => {
+    const recent = feed.line.filter(([t]) => t >= x.fs.now - 2 * x.fs.windowS)
+    return recent.length >= 2 ? recent : feed.line
+  }, [feed.line, x.fs.now, x.fs.windowS])
   return (
     <>
       <div className="min-w-0">
@@ -255,11 +259,14 @@ function History({ cur }: { cur: Window }) {
 function LineSource({ feed }: { feed: Feed }) {
   const x = useExchange()
   const { game: g } = useGame()
+  const spread = feed.spread !== null && feed.venues.length > 1 ? feed.spread : null
+  // The line as one big figure, then each venue as a row under it: the card reads top to
+  // bottom whatever height the row beside it gives it.
   return (
     <section aria-label="The Momentum line" className="puff flex h-full flex-col rounded-[24px] p-5">
       <div className="flex items-center justify-between gap-3">
         <p className="flex items-center gap-2 text-[13px] text-muted">
-          The Momentum line: the middle of the venues
+          The Momentum line
           <Info>
             {g.home.short}’s win chance{g.league === 'epl' ? ' plus half the draw' : ''}, out of 100, from each venue’s prices scaled to add up to 100. It ends at 100 if {g.home.short} win{g.league === 'epl' ? ', 50 for a draw' : ''} and 0 if {g.away.short} win. A window is decided on its average over the last minute.
             {x.replay && <> Replay: a {x.fs.twapS}s average and {x.fs.windowS}s windows, so a whole game fits in a few minutes.</>}
@@ -267,23 +274,27 @@ function LineSource({ feed }: { feed: Feed }) {
         </p>
         <FeedBadge feed={feed} />
       </div>
-      <div className="mt-4 grid flex-1 grid-cols-2 content-center gap-4 sm:grid-cols-4">
+      <p className="mt-3 text-[44px] font-semibold leading-none tracking-[-0.03em] tabular-nums">{ln(feed.price)}</p>
+      <p className="mt-2 text-[13px] text-muted tabular-nums">
+        The middle of {feed.venues.length ? feed.venues.length : 'the'} venues{spread !== null ? `, ${ln(spread)} apart` : ''}
+      </p>
+      <ul className="mt-auto divide-y divide-line pt-4">
         {feed.venues.map((v) => (
-          <div key={v.venue}>
-            <p className="flex items-center gap-2 text-[13px] text-muted"><VenueIcon venue={v.venue} size={16} />{VENUE_LABEL[v.venue]}</p>
-            <p className="mt-1.5 text-[28px] font-medium leading-none tracking-tight tabular-nums">{ln(v.price)}</p>
-          </div>
+          <li key={v.venue} className="flex items-center gap-3 py-2.5">
+            <VenueIcon venue={v.venue} size={18} />
+            <span className="text-[15px] text-second">{VENUE_LABEL[v.venue]}</span>
+            <span className="ml-auto text-[12px] text-dim tabular-nums">{v.readAt !== undefined && !x.replay ? ago(x.fs.now - v.readAt) : ''}</span>
+            <span className="w-14 text-right text-[17px] font-medium tabular-nums">{ln(v.price)}</span>
+          </li>
         ))}
-        {!feed.venues.length && <p className="col-span-2 self-center text-[15px] text-muted">No venue is pricing every result right now.</p>}
-        <div className="sm:col-start-4">
-          <p className="text-[13px] text-second">The line</p>
-          <p className="mt-1.5 text-[28px] font-semibold leading-none tracking-tight tabular-nums">{ln(feed.price)}</p>
-        </div>
-      </div>
-      {feed.status === 'halted' && <p role="status" className="mt-4 text-[13px] leading-snug text-warn">{feed.reason}. Windows wait for the venues to agree again.</p>}
+        {!feed.venues.length && <li className="py-2.5 text-[15px] text-muted">No venue is pricing every result right now.</li>}
+      </ul>
+      <p role="status" className="mt-2 min-h-[2lh] text-[13px] leading-snug text-warn">{feed.status === 'halted' ? `${feed.reason}. Windows wait for the venues to agree again.` : ''}</p>
     </section>
   )
 }
+
+const ago = (s: number) => (s < 1 ? 'now' : s < 90 ? `${Math.round(s)} s ago` : `${Math.round(s / 60)} min ago`)
 
 /** A small i that shows a note on hover or focus. */
 function Info({ children }: { children: ReactNode }) {
