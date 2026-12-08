@@ -85,7 +85,7 @@ export function DemoMarket({ quarterMin, halfMin }: Props) {
               <button disabled={busy} onClick={() => void send({ action: 'end' }, 'Full time. Every position settles in a few seconds.')} className={`pill col-span-2 ${btn}`}>End the game</button>
             </>
           ) : (
-            <button disabled={busy} onClick={() => void send({ action: 'new' }, 'A new game is ready. Its markets open in a few seconds.')} className={`pill-accent col-span-2 ${btn}`}>New game</button>
+            <button disabled={busy} title="The next game is set up on its own a minute after this one ends" onClick={() => void send({ action: 'new' }, 'A new game is being set up. Its markets open in a few seconds, and Swing at the next 5-minute mark.')} className={`pill-accent col-span-2 ${btn}`}>New game</button>
           )}
         </div>
         <div className={`mt-3 min-h-[2lh] text-[14px] ${note?.bad ? 'text-down' : 'text-muted'}`}>{note?.text ?? ''}</div>

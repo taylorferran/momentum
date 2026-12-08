@@ -462,6 +462,8 @@ export class LiveHub {
     f.polymarket = markets.filter((m) => m.venue === 'polymarket')
     f.kalshi = markets.filter((m) => m.venue === 'kalshi')
     f.world = markets.filter((m) => m.venue === 'world')
+    // World's price is its last trade: each trade is a point on its line, at the time it traded.
+    for (const m of f.world) if (m.yesPrice !== null && m.pricedAt) f.extras.line(m.id).push(Math.floor(Date.parse(m.pricedAt) / 1000), m.yesPrice)
     this.observe(g, f, markets)
     for (const e of demoEvents(d, now)) f.extras.add(e)
     // In the bot, a new score goes down the fast path, as a scoreboard's would (the first call is the baseline).

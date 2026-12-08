@@ -127,31 +127,28 @@ export const STATUS_TEXT = { live: 'Live', halted: 'Halted', final: 'Settled' } 
 /** Each venue's price for the result, the median that is the Feed, and its state. The goal guard shows here. */
 export function VenueStrip({ feed, className }: { feed: Feed; className?: string }) {
   const x = useExchange()
+  // Each venue as a figure with its name over it, the median last in ink, centred in whatever height the card has.
   return (
-    <div className={clsx('puff rounded-[24px] p-5', className)}>
+    <div className={clsx('puff flex flex-col rounded-[24px] p-5', className)}>
       <div className="flex items-center justify-between gap-3">
         <p className="text-[13px] text-muted">Index: median of the venues</p>
         <FeedBadge feed={feed} />
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+      <div className="grid flex-1 grid-cols-2 content-center gap-x-4 gap-y-5 py-4 sm:grid-cols-4">
         {feed.venues.map((v) => (
-          <span key={v.venue} className="flex items-center gap-2 text-[15px]">
-            <VenueIcon venue={v.venue} size={20} />
-            <span className="text-second">{VENUE_LABEL[v.venue]}</span>
-            <span className="font-medium tabular-nums">{cents(v.price)}</span>
-            {v.readAt !== undefined && !x.replay && <span className="text-[12px] text-dim tabular-nums">{ago(x.fs.now - v.readAt)}</span>}
-          </span>
+          <div key={v.venue} className="min-w-0">
+            <p className="flex items-center gap-2 truncate text-[13px] text-muted"><VenueIcon venue={v.venue} size={16} />{VENUE_LABEL[v.venue]}</p>
+            <p className="mt-1.5 text-[26px] font-medium leading-none tracking-tight tabular-nums">{cents(v.price)}</p>
+            <p className="mt-1 text-[12px] text-dim tabular-nums">{v.readAt !== undefined && !x.replay ? ago(x.fs.now - v.readAt) : '\u00a0'}</p>
+          </div>
         ))}
-        {!feed.venues.length && <span className="text-[15px] text-muted">No venue is quoting this result.</span>}
-        <span className="ml-auto flex items-baseline gap-2">
-          <span className="text-[13px] text-muted">Median</span>
-          <span className="text-[22px] font-medium tracking-tight tabular-nums">{cents(feed.price)}</span>
-        </span>
+        {!feed.venues.length && <p className="col-span-2 self-center text-[15px] text-muted">No venue is quoting this result.</p>}
+        <div className="sm:col-start-4">
+          <p className="text-[13px] text-second">Median</p>
+          <p className="mt-1.5 text-[26px] font-semibold leading-none tracking-tight tabular-nums">{cents(feed.price)}</p>
+          <p className="mt-1 text-[12px] text-dim tabular-nums">{feed.spread !== null && feed.venues.length > 1 ? `${cents(feed.spread)} between venues${feed.spread > AGREE ? ', over the 8¢ allowed' : ''}` : feed.venues.length === 1 ? 'One venue only' : '\u00a0'}</p>
+        </div>
       </div>
-      {feed.venues.length === 1 && <p className="mt-2 text-[13px] text-muted">One venue only right now, so the index is that venue’s price.</p>}
-      {feed.spread !== null && feed.venues.length > 1 && (
-        <p className="mt-2 text-[13px] text-muted">Spread between venues {cents(feed.spread)} {feed.spread > AGREE ? '(over the 8¢ the Feed allows)' : ''}</p>
-      )}
       <OnChainLine feed={feed} />
       {feed.status === 'halted' && <p role="status" className="mt-3 rounded-[12px] bg-warn/10 px-3 py-2 text-[14px] text-warn">{feed.reason}. Orders wait, nobody is liquidated, and the house pulls its quotes until the Feed is Live again.</p>}
       {x.replay && <p className="mt-2 text-[12px] text-dim">Replay: a {x.fs.twapS}s TWAP and {x.fs.windowS}s Swing windows, so a whole game fits in a few minutes.</p>}

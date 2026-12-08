@@ -209,8 +209,15 @@ export function feeds(g: Game, markets: Market[], series: ReadonlyMap<string, Po
     const price = median(venuesNow.map((x) => x.price))
     const spread = venuesNow.length ? spreadOf(venuesNow) : null
     const line: Point[] = []
-    const step = Math.max(1, Math.round(T.lineS / 240))
-    for (let t = Math.floor((now - T.lineS) / step) * step; t <= now; t += step) {
+    // Coarse for the hour, fine for the last two windows: a score shows as a clean step when it
+    // happens, rather than a ramp to the next coarse point that redraws when that point arrives.
+    const step = Math.max(1, Math.round(T.lineS / 240)), fine = Math.max(1, Math.round(step / 5))
+    const recent = Math.floor((now - 2 * T.windowS) / step) * step
+    for (let t = Math.floor((now - T.lineS) / step) * step; t < recent; t += step) {
+      const p = priceAt(t)
+      if (p !== null) line.push([t, p])
+    }
+    for (let t = recent; t <= now; t += fine) {
       const p = priceAt(t)
       if (p !== null) line.push([t, p])
     }

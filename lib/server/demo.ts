@@ -168,13 +168,18 @@ const round = (p: number) => Math.round(p * 1000) / 1000
 
 /** How often World trades in the demo: its price is the last trade, as on the real World. */
 const WORLD_TRADE_MS = 20_000
+/** After a score, World's next trade comes this long after the others reprice. */
+const WORLD_AFTER_MS = 1_500
 
 /**
  * Each venue's price for the home side at `t`: a little apart, as real venues are. Polymarket and
  * Kalshi quote all the time; World's is the last trade, every 20 s, so it lags a step behind.
  */
 export function venuePrices(d: Demo, t: number): { polymarket: number; kalshi: number; world: number; worldAt: number } {
-  const tradeAt = t - ((t + (d.seed % WORLD_TRADE_MS)) % WORLD_TRADE_MS)
+  // Someone trades on World soon after a score too, so the three agree again in seconds, not up to 20.
+  const tick = t - ((t + (d.seed % WORLD_TRADE_MS)) % WORLD_TRADE_MS)
+  const after = d.scores.reduce((x, s) => { const at = s.at + VENUE_LAG_MS + WORLD_AFTER_MS; return at <= t && at > x ? at : x }, -Infinity)
+  const tradeAt = Math.max(tick, after)
   const p = homeChance(d, t), w = homeChance(d, tradeAt)
   const clamp = (x: number) => round(Math.min(0.985, Math.max(0.015, x)))
   return {

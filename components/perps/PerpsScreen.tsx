@@ -61,18 +61,20 @@ export function PerpsScreen({ start = 'basic' }: { start?: Mode }) {
 
 function Basic({ feed }: { feed: Feed }) {
   const [plan, setPlan] = useState<Plan>({ delta: 0, entry: 0, when: 'now', side: 'long', size: 0 })
-  // The chart keeps its own height; your trades under it take up whatever the
-  // ticket beside them needs, so both columns end level. Then the venues beside
-  // what the next score does and the balance. On a phone it's one column in
-  // the order you'd use it.
+  const x = useExchange()
+  // Your trades under the chart at their own height, and the chart takes up
+  // whatever else the ticket beside them needs, so both columns end level with
+  // no empty card. Then the venues beside what the next score does. The
+  // balance is in the top bar; a replay's practice account, which has no top
+  // bar balance, comes last. On a phone it's one column in the order you'd use it.
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[auto_1fr_auto_auto]">
-      <div className="min-w-0 lg:col-start-1 lg:row-start-1"><Chart feed={feed} big /></div>
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[1fr_auto_auto]">
+      <div className="min-w-0 lg:col-start-1 lg:row-start-1 [&>section]:h-full"><Chart feed={feed} big /></div>
       <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1 [&>section]:h-full"><Ticket feed={feed} onPlan={setPlan} /></div>
       <div className="lg:col-start-2 lg:row-start-3 [&>section]:h-full"><ScenarioCard feed={feed} plan={plan} /></div>
-      <div className="min-w-0 lg:col-start-1 lg:row-start-2 [&>section]:h-full"><YourTrades /></div>
-      <div className="min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-3"><VenueStrip feed={feed} className="h-full" /></div>
-      <div className="lg:col-start-2 lg:row-start-4 [&>section]:h-full"><AccountCard /></div>
+      <div className="min-w-0 lg:col-start-1 lg:row-start-2"><YourTrades /></div>
+      <div className="min-w-0 lg:col-start-1 lg:row-start-3"><VenueStrip feed={feed} className="h-full" /></div>
+      {!x.chain && <div className="lg:col-span-2 lg:row-start-4"><AccountCard /></div>}
     </div>
   )
 }
@@ -398,21 +400,23 @@ const label = (x: ReturnType<typeof useExchange>, r: Result) => x.fs.feeds.find(
 
 function Pro({ feed }: { feed: Feed }) {
   const [price, setPrice] = useState<number | null>(null)
+  const x = useExchange()
   // Phoenix's layout: the chart with your positions under it, beside the book
-  // and the order form, which run the full height of both. The chart keeps its
-  // own height and the positions take up the rest, so the three columns end
-  // level. Then the venues beside account health and the balance.
+  // and the order form, which run the full height of both. The positions keep
+  // their own height and the chart takes up the rest, so the three columns end
+  // level. Then the venues beside account health. The balance is in the top
+  // bar; a replay's practice account comes last.
   return (
     <div>
       <MarketBar feed={feed} />
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px_340px] lg:grid-rows-[auto_1fr_auto_auto]">
-        <div className="min-w-0 lg:col-start-1 lg:row-start-1"><Chart feed={feed} /></div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px_340px] lg:grid-rows-[1fr_auto_auto]">
+        <div className="min-w-0 lg:col-start-1 lg:row-start-1 [&>section]:h-full"><Chart feed={feed} /></div>
         <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1 [&>section]:h-full"><OrderBook feed={feed} onPick={setPrice} /></div>
         <div className="lg:col-start-3 lg:row-span-2 lg:row-start-1 [&>section]:h-full"><OrderForm feed={feed} price={price} setPrice={setPrice} /></div>
-        <div className="min-w-0 lg:col-start-1 lg:row-start-2 [&>section]:h-full"><Bottom /></div>
-        <div className="min-w-0 lg:col-span-2 lg:col-start-1 lg:row-span-2 lg:row-start-3"><VenueStrip feed={feed} className="h-full" /></div>
+        <div className="min-w-0 lg:col-start-1 lg:row-start-2"><Bottom /></div>
+        <div className="min-w-0 lg:col-span-2 lg:col-start-1 lg:row-start-3"><VenueStrip feed={feed} className="h-full" /></div>
         <div className="lg:col-start-3 lg:row-start-3 [&>section]:h-full"><Health /></div>
-        <div className="lg:col-start-3 lg:row-start-4 [&>section]:h-full"><AccountCard /></div>
+        {!x.chain && <div className="lg:col-span-3 lg:row-start-4"><AccountCard /></div>}
       </div>
     </div>
   )
@@ -484,7 +488,7 @@ function Chart({ feed, big = false }: { feed: Feed; big?: boolean }) {
   const span = x.replay ? 'this replay' : mins >= 55 ? 'the last hour' : `the last ${Math.max(1, mins)} min`
   const change = feed.price !== null && first ? Math.round((feed.price - first[1]) * 1000) / 1000 : null
   return (
-    <section aria-label="Chart" className="puff min-w-0 rounded-[24px] p-5">
+    <section aria-label="Chart" className="puff flex min-w-0 flex-col rounded-[24px] p-5">
       <div className="flex items-center justify-between gap-3">
         <p className="flex items-center gap-3 text-[15px] font-medium">{feed.label} <FeedBadge feed={feed} /></p>
         {!big && <p className="text-[13px] text-muted">Index, {span}</p>}
@@ -498,7 +502,7 @@ function Chart({ feed, big = false }: { feed: Feed; big?: boolean }) {
         </p>
       )}
       <LineChart pts={pts} fmt={(v) => c1(v)} tick={(v, step) => `${(v * 100).toFixed(step < 0.01 ? 1 : 0)}¢`} pins={pins} levels={levels}
-        className={big ? 'mt-4 h-[300px]' : 'mt-4 h-[340px]'} label={`${feed.label} index over time`} />
+        className={clsx('mt-4 flex-1', big ? 'min-h-[300px]' : 'min-h-[340px]')} label={`${feed.label} index over time`} />
     </section>
   )
 }

@@ -58,6 +58,8 @@ const SWING_RESULTS = new Set((process.env.SWING_RESULTS ?? 'share').split(','))
  */
 const SWING_LEAD_MIN = Number(process.env.SWING_LEAD_MIN ?? 0)
 const SOL = 1_000_000_000n
+/** After a demo game ends, how long before the next may be made: its result goes on chain first. */
+const DEMO_SETTLE_MS = 8_000
 /** How long after a window's start the Swing program takes its price to beat (RECORD_GRACE_S). */
 const BEAT_GRACE_S = 90
 const VENUES: Venue[] = ['world', 'polymarket', ...(process.env.SHOW_KALSHI === 'false' ? [] : ['kalshi' as const])]
@@ -218,6 +220,17 @@ async function main() {
   demoDriftFn = demoDrift
   if (demo && !demo.state) log(`demo game ${(await demo.create(demoTaken)).id} (press Start on /demo-market)`)
   const hub = new LiveHub({ goals: true, ...(demo ? { demo } : {}) })
+  if (demo) {
+    // 20 s after a demo game ends, the next is made, so one is always set up and trading.
+    const { endOf } = await import('../lib/server/demo')
+    let nextTry = 0
+    setInterval(() => {
+      const d = demo.state
+      if (!d || d.startedAt === null || Date.now() < Math.max(nextTry, endOf(d) + 20_000)) return
+      nextTry = Date.now() + 10 * 60_000
+      void demoAction(demo, c, 'new', null).then((err) => { if (err) log(`demo new: ${err}`); else nextTry = 0 })
+    }, 30_000)
+  }
   hub.watchSlate()
   const watched = new Map<string, Watched>()
   // The fast path: a goal or a price jump is acted on the moment a source shows it, not on the next pass.
@@ -462,10 +475,10 @@ async function swingFor(c: Ctx, w: Watched, g: Game, fs: FeedSet, cg: ChainGame,
   // The next window, made before it starts (the program wants start_ts in the future).
   const nextW = mine.find((y) => y.addrs.start === cur + WINDOW_S)
   // From kickoff (SWING_LEAD_MIN earlier, for a demo) until late in the game, none at half-time.
-  // The demo game keeps its next window open from the moment it is made, so a window is already
-  // trading when someone presses Start (a game kicked off mid-window would otherwise wait for the next).
+  // The demo game keeps its windows open from the moment it is made, so one is already trading
+  // when someone presses Start (a game kicked off mid-window would otherwise wait for the next).
   const demo = g.demo && demoRef?.state?.id === g.id ? demoRef.state : null
-  const lead = demo && Date.now() - demo.createdAt < DEMO_PREOPEN_MS ? Infinity : SWING_LEAD_MIN
+  const lead = demo ? Infinity : SWING_LEAD_MIN
   const hours = swingPhase(g, (cur + WINDOW_S) * 1000, lead) === 'open'
   if (open && nextW && !nextW.market && live && hours && cur + WINDOW_S - t > 5) {
     const book = await freshKey()
@@ -535,8 +548,6 @@ async function swingFor(c: Ctx, w: Watched, g: Game, fs: FeedSet, cg: ChainGame,
 
 /** The demo market's game, when this bot runs it (BOT_GAMES includes `demo`). */
 let demoRef: import('../lib/server/demo').DemoControl | null = null
-/** How long after a demo game is made its windows open before kickoff (each costs the keeper about 0.003 SOL for good). */
-const DEMO_PREOPEN_MS = 2 * 3600_000
 let demoDriftFn: typeof import('../lib/server/demo').demoDrift | null = null
 
 /** The demo's drift on one result's line: the home line's, turned round for the away side. */
@@ -935,20 +946,48 @@ async function topUp(c: Ctx) {
 async function demoTaken(id: string) { return (await rpc.account(await PDAS.feed(id, 0))) !== null }
 
 /** The demo market's buttons. A new game costs the admin about 0.6 SOL of rent, so it waits for the last one to finish. */
+/** A new demo game being made (by the button or the bot), so two requests make one game. */
+let demoMaking: Promise<string | null> | null = null
+
 async function demoAction(demo: import('../lib/server/demo').DemoControl, c: Ctx, action: string, side: string | null): Promise<string | null> {
+  if (action === 'new') {
+    if (demoMaking) return demoMaking
+    demoMaking = demoStep(demo, c, action, side).finally(() => { demoMaking = null })
+    return demoMaking
+  }
+  return demoStep(demo, c, action, side)
+}
+
+async function demoStep(demo: import('../lib/server/demo').DemoControl, c: Ctx, action: string, side: string | null): Promise<string | null> {
   const { endOf } = await import('../lib/server/demo')
   const now = Date.now()
   try {
-    if (action === 'start') demo.start(now)
+    if (action === 'start') {
+      // Kick off only with a Swing window trading, so Swing can be traded from the first play.
+      const d = demo.state
+      if (d && d.startedAt === null) {
+        const start = windowStart(Math.floor(now / 1000))
+        if (!(await rpc.account(await PDAS.swingMarket(await PDAS.feed(d.id, 3), start)))) {
+          const left = start + WINDOW_S - Math.floor(now / 1000)
+          return `The game is still being set up: Swing's first window opens in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}. Start it then.`
+        }
+      }
+      demo.start(now)
+    }
     else if (action === 'score') {
       if (side !== 'home' && side !== 'away') return 'Which side?'
       demo.score(side, now)
     } else if (action === 'end') demo.end(now)
     else if (action === 'new') {
       const d = demo.state
-      if (d && now < endOf(d) + 15_000) return 'Finish this game first: press End game'
+      // Already a fresh game waiting (the bot makes one after each game): nothing to do.
+      if (d && d.startedAt === null) return null
+      if (d && d.endedAt === null && now < endOf(d)) return 'This game is still on: press End the game first'
+      // Just ended: give the bot a moment to put the result on chain (it takes about 4 s), then go on.
+      if (d) { const wait = endOf(d) + DEMO_SETTLE_MS - now; if (wait > 0) await new Promise((r) => setTimeout(r, wait)) }
+      if (demo.state !== d) return null
       if (Number(await rpc.lamports(c.admin.address)) < 1.2e9) return 'The demo needs more devnet SOL for a new game; try again later'
-      log(`demo game ${(await demo.create(demoTaken, now)).id}`)
+      log(`demo game ${(await demo.create(demoTaken, Date.now())).id}`)
     } else return 'Unknown action'
     log(`demo ${action}${side ? ` ${side}` : ''}`)
     return null

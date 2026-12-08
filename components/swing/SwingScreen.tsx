@@ -13,7 +13,7 @@
 // would move in the window with no score (lib/sim/drift.ts): a leading side's
 // chances rise as time runs out, so they have to gain more than that to win the
 // window, and the screen says what the clock added. Pick a team, an amount, buy; in a window's last
-// stretch a buy goes into the next one. The rules sit behind "How Swing works".
+// stretch a buy goes into the next one. The rules float over the page from "How Swing works".
 // Live, windows run from kickoff until late in the game (lib/model/swingHours.ts);
 // outside those hours, with no window running, the page says when they start or
 // that they're over. A replay keeps them open throughout.
@@ -373,18 +373,21 @@ function BuyBox({ w, q }: { w: Window; q: Quote }) {
       <CashOut w={w} q={q} held={held && held.outcome === null && held.up + held.down > 0 ? held : null} />
 
       <div className="mt-auto pt-4" />
-      <details className="group border-t border-line pt-3">
-        <summary className="cursor-pointer list-none text-[13px] font-medium text-second marker:hidden hover:text-ink">
-          How Swing works <span className="text-dim group-open:hidden">+</span>
-        </summary>
-        <ul className="mt-2 space-y-1.5 text-[13px] leading-snug text-muted">
-          <li>Every {minutes(x.fs.windowS)} a new window opens. Back {g.home.short} if you think their chances end above the price to beat, {g.away.short} if below. If they end level with it (within 0.05), every share pays back 50¢.</li>
-          <li>The price to beat is where the chances start, plus what the clock alone would do to them in the window. A side that’s ahead gains a little every minute nobody scores, so they have to gain more than that. Either side can win any window, however the game is going.</li>
-          <li>Each share you hold on the right side pays $1 into your balance when the window ends. The wrong side pays nothing. You can cash out before the end.</li>
-          <li>The chances are one number for the game, the Momentum line: {g.home.short}’s win chance{g.league === 'epl' ? ' plus half the draw' : ''}, out of 100, from the middle of Polymarket, Kalshi and World, averaged over {x.fs.twapS} seconds. If it can’t be set, every share pays 50¢.</li>
-          <li>Fee: {(SWING_FEE * 100).toFixed(0)}% × price × (1 - price), the most at 50¢.</li>
-        </ul>
-      </details>
+      {/* The rules float over the page on hover or focus (a tap on a phone), so nothing beside them changes height. */}
+      <div className="group relative border-t border-line pt-3">
+        <button type="button" aria-describedby="swing-rules" className="text-[13px] font-medium text-second hover:text-ink focus-visible:text-ink">
+          How Swing works <span className="text-dim">?</span>
+        </button>
+        <div id="swing-rules" role="tooltip" className="puff invisible absolute bottom-full left-0 z-30 mb-2 w-full rounded-[18px] p-4 opacity-0 transition-opacity duration-150 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
+          <ul className="space-y-1.5 text-[13px] leading-snug text-muted">
+            <li>Every {minutes(x.fs.windowS)} a new window opens. Back {g.home.short} if you think their chances end above the price to beat, {g.away.short} if below. If they end level with it (within 0.05), every share pays back 50¢.</li>
+            <li>The price to beat is where the chances start, plus what the clock alone would do to them in the window. A side that’s ahead gains a little every minute nobody scores, so they have to gain more than that. Either side can win any window, however the game is going.</li>
+            <li>Each share you hold on the right side pays $1 into your balance when the window ends. The wrong side pays nothing. You can cash out before the end.</li>
+            <li>The chances are one number for the game, the Momentum line: {g.home.short}’s win chance{g.league === 'epl' ? ' plus half the draw' : ''}, out of 100, from the middle of Polymarket, Kalshi and World, averaged over {x.fs.twapS} seconds. If it can’t be set, every share pays 50¢.</li>
+            <li>Fee: {(SWING_FEE * 100).toFixed(0)}% × price × (1 - price), the most at 50¢.</li>
+          </ul>
+        </div>
+      </div>
     </div>
   )
 }
