@@ -14,7 +14,7 @@
 // game's one number (lib/sim/feed.ts). Swing windows open on the share; windows
 // already open on a result are still resolved and paid out.
 //
-// Env: BOT_GAMES (comma-separated game ids, `demo` for the demo game; default: live games and those starting
+// Env: BOT_GAMES (comma-separated game ids, `demo` for the demo game, `live` for live games as with no list; default: live games and those starting
 // within BOT_LEAD_MIN, at most BOT_MAX_GAMES), SWING_RESULTS (default share),
 // SWING_LEAD_MIN (Swing windows from this long before kickoff, default 0: from kickoff
 // until late in the game, lib/model/swingHours.ts),
@@ -265,11 +265,15 @@ function pick(hub: InstanceType<typeof import('../lib/server/live').LiveHub>, wa
   // The demo game runs only when BOT_GAMES names it: each new game costs the admin rent.
   const soon = (g: Game) => !g.demo && (g.status === 'live' || (g.status === 'scheduled' && Date.parse(g.startsAt) - Date.now() < LEAD_MIN * 60_000))
   if (!games.length) return
-  const want = ONLY ? games.filter((g) => ONLY.includes(g.id) || (g.demo && ONLY.includes('demo'))) : games.filter(soon).sort((a, b) => a.startsAt.localeCompare(b.startsAt)).slice(0, MAX_GAMES)
+  // Listed games always run; `live` in the list (or no list) adds live ones and those about to start, up to the cap.
+  const listed = ONLY ? games.filter((g) => ONLY.includes(g.id) || (g.demo && ONLY.includes('demo'))) : []
+  const auto = !ONLY || ONLY.includes('live') ? games.filter(soon).sort((a, b) => a.startsAt.localeCompare(b.startsAt)).slice(0, MAX_GAMES) : []
+  const want = [...listed, ...auto.filter((g) => !listed.includes(g))]
   for (const g of want) {
     if (watched.has(g.id)) continue
     // A game still being watched (settling) counts toward the cap: each one costs the keeper rent.
-    if (!ONLY && watched.size >= MAX_GAMES) break
+    const autoWatched = [...watched.keys()].filter((id) => !listed.some((l) => l.id === id)).length
+    if (!listed.includes(g) && autoWatched >= MAX_GAMES) break
     log(`watching ${g.id} (${g.status})`)
     watched.set(g.id, { id: g.id, stop: hub.watchGame(g.id), plays: new Map(), lastPublish: new Map(), lastSpline: new Map(), preJump: new Map(), rates: new Map(), lastQuote: new Map(), settled: false, finalAt: null, cg: null, since: now(), holdUntil: 0, lastGoalAt: 0, game: null })
   }

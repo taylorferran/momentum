@@ -3,7 +3,7 @@
 import clsx from 'clsx'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Wordmark } from '../brand'
-import { APP_URL } from '@/lib/site'
+import { HOME } from '@/lib/site'
 import type { Tape } from './tape'
 
 // The landing page for Momentum Markets, sold as a new kind of market: you
@@ -214,7 +214,7 @@ function CallKey({ side, onClick, disabled, state, left }: { side: Side; onClick
  */
 function OpenApp({ big = false, className, children }: { big?: boolean; className?: string; children: ReactNode }) {
   return (
-    <a href={APP_URL}
+    <a href={HOME}
       className={clsx('group flex shrink-0 items-center font-semibold text-ink ring-1 ring-tint/15 transition-colors hover:bg-tint/[0.1] hover:ring-tint/25',
         big ? 'h-14 gap-4 rounded-[14px] bg-tint/[0.06] pl-6 pr-2 text-[17px]' : 'h-10 gap-3 rounded-[11px] bg-tint/[0.06] pl-4 pr-1.5 text-[14px]', className)}>
       {children}
@@ -539,7 +539,7 @@ export function Landing() {
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-[1280px] items-center justify-between px-5 py-8 md:px-8">
           <Wordmark size={22} />
-          <a href={APP_URL} className="text-[14px] font-medium text-muted hover:text-ink">Open the app</a>
+          <a href={HOME} className="text-[14px] font-medium text-muted hover:text-ink">Open the app</a>
         </div>
       </footer>
     </div>

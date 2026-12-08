@@ -179,7 +179,7 @@ test('the landing page leads with trading the swing, names every product, and le
   const words = text(out)
   for (const v of ['Trade the momentum', 'A new kind of market', 'Don’t bet on the final score.', 'Outcome markets', 'Momentum markets pay you for every swing.', '+82% on a Swing call', 'Call the next five seconds', 'Up or down. Five minutes.', 'Ride the run.', 'Out on the touchdown.', 'Every price is the middle of World, Polymarket and Kalshi.', 'Open the app']) assert.ok(words.includes(v), v)
   assert.ok(words.indexOf('Up or down. Five minutes.') < words.indexOf('Every price is the middle'), 'Swing comes before the index')
-  assert.match(out, /href="\/"/, 'locally the app is this server\'s root')
+  assert.match(out, /href="\/markets"/, 'the app is /markets, beside the landing page')
   assert.doesNotMatch(words, /devnet/i)
   assert.doesNotMatch(words, /Lock profit|Lock in the win/)
 })

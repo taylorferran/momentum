@@ -1,5 +1,6 @@
 'use client'
 
+import { HOME } from '@/lib/site'
 import clsx from 'clsx'
 import { useState } from 'react'
 import { useLive } from '@/lib/client/live'
@@ -38,7 +39,7 @@ export function ReplayBar() {
         </button>
         <button onClick={() => run('next')} className="pill h-10 shrink-0 rounded-[12px] px-4 text-[13px] font-medium">Next moment</button>
         <button onClick={() => run('restart')} className="h-10 shrink-0 rounded-[12px] px-2.5 text-[13px] font-medium text-muted hover:text-ink">Restart</button>
-        {replaying && <button onClick={() => setReplaying(false, '/')} className="hidden h-10 shrink-0 rounded-[12px] px-2.5 text-[13px] font-medium text-muted hover:text-ink lg:block">Back to live</button>}
+        {replaying && <button onClick={() => setReplaying(false, HOME)} className="hidden h-10 shrink-0 rounded-[12px] px-2.5 text-[13px] font-medium text-muted hover:text-ink lg:block">Back to live</button>}
         <div className="order-last flex w-full min-w-0 items-center gap-2.5 px-1 text-xs text-muted md:order-none md:w-auto md:flex-1">
           <span className="w-11 shrink-0 text-right tabular-nums">{msToClock(t)}</span>
           <input type="range" min={0} max={r.duration} step={1000} value={t} aria-label="Replay position" aria-describedby="replay-note"

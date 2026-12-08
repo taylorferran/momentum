@@ -3,13 +3,12 @@ import type { NextConfig } from 'next'
 
 const root = path.resolve(import.meta.dirname ?? process.cwd())
 
-// Two hosts, one build. SITE_HOST names the landing site's host(s), comma
-// separated (e.g. "momentum.xyz,www.momentum.xyz"): there / is the landing page
-// and the app's own paths go to NEXT_PUBLIC_APP_URL (e.g. https://app.momentum.xyz).
-// Unset, as locally, / is the app and the landing page is at /landing.
-const siteHosts = (process.env.SITE_HOST ?? '').split(',').map((h) => h.trim()).filter(Boolean)
-const onSite = siteHosts.length ? [{ type: 'host' as const, value: `^(${siteHosts.map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$` }] : null
-const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? '').replace(/\/$/, '')
+// One host: the landing page is /, the app's home /markets, games, positions and the
+// demo where they always were. CANONICAL_HOST (set on production only, e.g.
+// www.momentummarkets.app) sends every other host that reaches this deployment there,
+// path and all: the bare domain, the old vercel.app names, the deployment's own URL.
+const canonical = (process.env.CANONICAL_HOST ?? '').trim()
+const escape = (h: string) => h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const config: NextConfig = {
   output: 'standalone',
@@ -19,12 +18,14 @@ const config: NextConfig = {
   // The fixture is read from disk by the replay engine at runtime.
   outputFileTracingIncludes: { '/api/**': ['./fixtures/**', './config/**'] },
   poweredByHeader: false,
-  async rewrites() {
-    return onSite ? { beforeFiles: [{ source: '/', has: onSite, destination: '/landing' }], afterFiles: [], fallback: [] } : []
-  },
   async redirects() {
-    if (!onSite || !/^https?:\/\//.test(appUrl)) return []
-    return ['/game/:path*', '/positions', '/demo-market'].map((source) => ({ source, has: onSite, destination: `${appUrl}${source}`, permanent: false }))
+    return [
+      // The landing page used to be /landing, and the app's home /.
+      { source: '/landing', destination: '/', permanent: false },
+      ...(canonical
+        ? [{ source: '/:path*', missing: [{ type: 'host' as const, value: `^${escape(canonical)}$` }], destination: `https://${canonical}/:path*`, permanent: false }]
+        : []),
+    ]
   },
   async headers() {
     return [{

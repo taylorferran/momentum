@@ -1,5 +1,6 @@
 'use client'
 
+import { HOME } from '@/lib/site'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import clsx from 'clsx'
@@ -48,7 +49,7 @@ export function GameBar() {
     <header className="mb-5">
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
-          <Link href="/" aria-label="All games" className="-ml-2 grid size-9 shrink-0 place-items-center text-muted transition-colors hover:text-ink">
+          <Link href={HOME} aria-label="All games" className="-ml-2 grid size-9 shrink-0 place-items-center text-muted transition-colors hover:text-ink">
             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden><path d="m15 6-6 6 6 6" /></svg>
           </Link>
           <span className="flex shrink-0 -space-x-2.5"><TeamBall team={g[a]} size={34} /><TeamBall team={g[b]} size={34} /></span>

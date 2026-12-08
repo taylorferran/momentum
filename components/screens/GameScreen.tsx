@@ -1,5 +1,6 @@
 'use client'
 
+import { HOME } from '@/lib/site'
 import Link from 'next/link'
 import clsx from 'clsx'
 import { useMemo, useState, type ReactNode } from 'react'
@@ -65,7 +66,7 @@ function Header() {
   const scored = g.score && g.status !== 'scheduled'
   return (
     <header>
-      <Link href="/" className="mb-3 inline-flex h-9 items-center gap-1 text-[15px] text-muted hover:text-ink">
+      <Link href={HOME} className="mb-3 inline-flex h-9 items-center gap-1 text-[15px] text-muted hover:text-ink">
         <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden><path d="m15 6-6 6 6 6" /></svg>
         All games
       </Link>

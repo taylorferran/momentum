@@ -1,5 +1,6 @@
 'use client'
 
+import { HOME } from '@/lib/site'
 import Link from 'next/link'
 import { useLive } from '@/lib/client/live'
 import { Loading } from './Games'
@@ -18,7 +19,7 @@ export function GameView({ id, children }: { id: string; children?: React.ReactN
     return (
       <div className="py-24 text-center">
         <p className="text-[17px] text-second">{loading ? 'Loading this game' : 'This game isn’t on the slate.'}</p>
-        {!loading && <Link href="/" className="pill-accent mt-6 inline-flex h-12 items-center rounded-[14px] px-6 text-[15px] font-medium">See all games</Link>}
+        {!loading && <Link href={HOME} className="pill-accent mt-6 inline-flex h-12 items-center rounded-[14px] px-6 text-[15px] font-medium">See all games</Link>}
       </div>
     )
   }

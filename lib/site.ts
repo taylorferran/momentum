@@ -1,6 +1,4 @@
-// Where the trading app lives, for links from the landing page. Deployed,
-// that's the app's own host (NEXT_PUBLIC_APP_URL, e.g. https://app.momentum.xyz);
-// locally the app is this server's root and the landing page is /landing.
-// Client-safe.
+// The app's home, for links from the landing page and back from a game. The landing
+// page is `/` and the app lives beside it on the same host. Client-safe.
 
-export const APP_URL = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '') || '/'
+export const HOME = '/markets'

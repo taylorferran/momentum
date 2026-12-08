@@ -2,7 +2,7 @@
 
 **Trade the momentum.** Prediction markets pay you for who wins. Momentum markets pay you for every swing of the game.
 
-**Live:** [the site](https://momentummarkets.vercel.app) · [the app](https://momentummarkets-app.vercel.app) · [the demo market](https://momentummarkets-app.vercel.app/demo-market), an NFL game you control: start it, make either team score and trade it on devnet. Trading needs the bot and Kora running; when they aren't, the pages say "Market maker offline".
+**Live:** [the site](https://www.momentummarkets.app) · [the app](https://www.momentummarkets.app/markets) · [the demo market](https://www.momentummarkets.app/demo-market), an NFL game you control: start it, make either team score and trade it on devnet. Trading needs the bot and Kora running; when they aren't, the pages say "Market maker offline".
 
 Momentum Markets is a new kind of market for NFL and Premier League games, on Solana. It doesn't ask who wins at full time. It trades how the game moves while it is being played:
 
@@ -69,7 +69,7 @@ Node 22+ and pnpm.
 
 ```bash
 pnpm install
-pnpm dev          # the app on http://localhost:3100, no keys needed
+pnpm dev          # http://localhost:3100 (the landing page; the app is /markets), no keys needed
 ```
 
 To trade Swing and Perps on devnet, also run the bot and Kora (`pnpm bot`, `pnpm kora`). `deploy/README.md` covers running them on a Mac or on Railway.

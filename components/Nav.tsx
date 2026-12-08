@@ -1,5 +1,6 @@
 'use client'
 
+import { HOME } from '@/lib/site'
 import Link from 'next/link'
 import clsx from 'clsx'
 import { usePathname } from 'next/navigation'
@@ -46,11 +47,11 @@ export function TopBar() {
   return (
     <header className="site-top sticky top-0 z-40 border-b border-line/60 bg-page/80 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-6 px-4 md:px-8">
-        <Link href="/" aria-label="Momentum Markets, all markets" className="flex min-h-11 items-center gap-2">
+        <Link href={HOME} aria-label="Momentum Markets, all markets" className="flex min-h-11 items-center gap-2">
           <Wordmark short />
         </Link>
         <nav aria-label="Main" className="hidden items-center gap-5 md:flex">
-          <NavLink href="/" on={path === '/' || !!path?.startsWith('/game/')}>Markets</NavLink>
+          <NavLink href={HOME} on={path === HOME || !!path?.startsWith('/game/')}>Markets</NavLink>
           <NavLink href="/positions" on={path === '/positions'}>My positions{n > 0 && <span className="ml-1 tabular-nums text-dim">{n}</span>}</NavLink>
           <NavLink href="/demo-market" on={path === '/demo-market'}>Demo market</NavLink>
         </nav>
@@ -110,11 +111,11 @@ export function BottomNav() {
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
       <div className="puff flex rounded-[20px] p-1">
-        <Link href="/" aria-current={path === '/' ? 'page' : undefined} className={clsx(item, path === '/' || path?.startsWith('/game/') ? 'bg-tint/[0.08] text-ink' : 'text-dim')}><Icon name="games" />Markets</Link>
+        <Link href={HOME} aria-current={path === HOME ? 'page' : undefined} className={clsx(item, path === HOME || path?.startsWith('/game/') ? 'bg-tint/[0.08] text-ink' : 'text-dim')}><Icon name="games" />Markets</Link>
         <Link href="/positions" aria-current={path === '/positions' ? 'page' : undefined} className={clsx(item, path === '/positions' ? 'bg-tint/[0.08] text-ink' : 'text-dim')}><Icon name="positions" />My positions</Link>
         <Link href="/demo-market" aria-current={path === '/demo-market' ? 'page' : undefined} className={clsx(item, path === '/demo-market' ? 'bg-tint/[0.08] text-ink' : 'text-dim')}><Icon name="demo" />Demo</Link>
         {demo && <button onClick={() => setReplaying(true, `/game/${demo.gameId}`)} className={clsx(item, 'text-dim')}><Icon name="replay" />Replay</button>}
-        {replaying && <button onClick={() => setReplaying(false, '/')} className={clsx(item, 'text-dim')}><Icon name="back" />Back to live</button>}
+        {replaying && <button onClick={() => setReplaying(false, HOME)} className={clsx(item, 'text-dim')}><Icon name="back" />Back to live</button>}
         <button onClick={() => setStatus(true)} className={clsx(item, 'text-dim')}><span className={clsx('absolute right-[28%] top-2 size-1.5 rounded-full', s.tone)} /><Icon name="status" />Sources</button>
       </div>
       {status && <StatusSheet onClose={() => setStatus(false)} />}
